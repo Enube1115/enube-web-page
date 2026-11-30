@@ -4530,6 +4530,12 @@ window.__game = { openReplay, closeReplay, rep: () => REPLAY, REC, STATS, season
 // テスト用: 描画せずにレースを早送り
 window.__repStep = (dt) => { if (REPLAY) { replayStep(dt); syncCars(dt); updateCamera(dt); } };
 window.__bot = null;   // テスト用: プレイヤーをキーボード風に操作する関数
+// オンライン対戦用: setupRace() の後に呼ぶと、フリー走行（999周）ではなく周回数の決まった
+// レースにする。**物理・AI・天候・ダメージ・進行の計算には手を入れない。**既にある
+// PRACTICE と LAPS の2つの値を、watch モードと同じように設定するだけ。
+// setupRace の後に呼ぶので、事故と障害物の仕込み（planIncidents / planHazard）は走らない
+// ままになる = 2人の画面がずれる原因が増えない。
+window.__mpRace = (laps) => { PRACTICE = false; LAPS = Math.max(1, Math.min(50, laps | 0)); return { PRACTICE, LAPS }; };
 window.__info = () => { let tri = 0, inst = 0; scene.traverse((o) => { if (o.isMesh && o.visible) { const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3; const k = o.isInstancedMesh ? o.count : 1; tri += n * k; if (o.isInstancedMesh) inst += k; } }); return { tri: Math.round(tri), inst, trees: TREE_SPOTS.length, calls: renderer.info.render.calls, rtri: renderer.info.render.triangles }; };
 window.__rules = { racePoints, classified, pointsTable, winnerLaps, needsSecondCompound, drsEnabled }; window.__RS = RS; window.__MED = MED; window.__HAZ = HAZ; window.__planHazard = planHazard; window.__trackClear = trackClear; window.__REP = REPAIRS; window.__SUB = SUB; window.__spin = startSpin; window.__limp = startLimp; window.__startRescue = startRescue; window.__startMed = startMedical; window.__PARKED = PARKED; window.__OBST = () => OBST;
 window.__drv = { GRID_D, aiDrive, TR, idxAtS, L, HALF, WALL, N, kS, TRACK_ID, TUN_A, TUN_B, S_FIN, PIT_SD, boxRel, wrapDs };
@@ -4550,6 +4556,7 @@ function frame(now) {
   if (REPLAY) { replayStep(dt); syncCars(dt); updateCamera(dt); }
   else if (!paused && cars.length) {
     if (state !== "title") stepRace(dt);
+    if (window.__mpStep) window.__mpStep(dt);     // オンライン対戦の差し込み口（単機では null のまま）
     syncCars(dt);
     updateCamera(dt);
     if (MODE === "watch") { if (state !== "title") updateWatchHUD(dt); } else updateHUD(dt);
