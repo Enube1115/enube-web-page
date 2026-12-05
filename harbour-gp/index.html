@@ -132,6 +132,23 @@
   .brow .bo { font-weight: 900; font-size: 15px; text-align: right; color: #ffcc00; }
   .brow.sel .bo { color: #b07800; }
   .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; font-size: 14px; }
+  /* 予想画面の設定。以前はラベルが裸のテキストで一列に流し込まれていて、
+     どのラベルがどの選択欄のものか分からず、折り返す位置も毎回変わっていた。
+     タイトル画面と同じく、ラベルと中身を1枚のカードにまとめる。 */
+  #bet .row2 { gap: 8px 12px; }
+  #bet .row2 .f { display: inline-flex; align-items: center; gap: 7px; min-height: 38px;
+                  background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09);
+                  border-radius: 9px; padding: 5px 9px; transition: border-color .15s, background .15s; }
+  #bet .row2 .f:hover { background: rgba(255,255,255,0.07); border-color: rgba(255,255,255,0.18); }
+  #bet .row2 .f:focus-within { border-color: var(--accent); }
+  #bet .row2 .f > i { font-style: normal; font-size: 11.5px; opacity: .82; white-space: nowrap; letter-spacing: .04em; }
+  #bet .row2 .f select { appearance: none; -webkit-appearance: none;
+                  background-color: #0d1116; color: #fff; border: 1px solid rgba(255,255,255,0.26);
+                  border-radius: 7px; padding: 6px 28px 6px 9px; font-size: 13px; cursor: pointer;
+                  background-image: url("data:image/svg+xml;utf8,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 12 8%27><path d=%27M1 1.5 6 6.5 11 1.5%27 fill=%27none%27 stroke=%27%23cdd6e0%27 stroke-width=%271.6%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/></svg>");
+                  background-repeat: no-repeat; background-position: right 9px center; background-size: 11px 7px; }
+  #bet .row2 .f select:hover { border-color: rgba(255,255,255,0.45); }
+  #bet .row2 .f select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   #betInfo { margin: 8px 0 14px; font-size: 14px; }
   .betres { font-size: 18px; font-weight: 800; margin: 6px 0; padding: 10px 12px; border-radius: 8px; }
   .betres.win { background: rgba(52,199,89,.2); color: #7dffa0; }
@@ -313,13 +330,13 @@
   <div class="card">
     <h1 style="font-size:30px">予想して <span>観戦</span></h1>
     <p>予選の結果が出ました。勝つと思うマシンを選んでコインを賭けよう。所持コイン <b id="coinsNow">1000</b>（ゲーム内だけの架空のコインです）</p>
-    <div class="row2">予想の種類 <button class="chip btype on" data-t="win">優勝</button><button class="chip btype" data-t="podium">3位以内</button>
-      &nbsp; 賭ける額 <button class="chip bamt on" data-a="100">100</button><button class="chip bamt" data-a="500">500</button><button class="chip bamt" data-a="1000">1000</button><button class="chip bamt" data-a="all">全部</button>
-      &nbsp; 天気 <select id="betWxSel"><option value="random" selected>ランダム</option><option value="sun">晴れ</option><option value="cloud">くもり</option><option value="rain">雨</option><option value="shower">途中から雨</option><option value="storm">豪雨</option></select>
-      時間帯 <select id="betTodSel"><option value="random" selected>ランダム</option><option value="morning">朝</option><option value="day">昼</option><option value="evening">夕方</option><option value="night">夜</option></select>
-      &nbsp; サーキット <select id="betTrack"><option value="1">ハーバー市街地</option><option value="2">マリーナ・ヘアピン</option><option value="3">シーサイド・ブリッジ</option></select>
-      &nbsp; スタート前 <select id="betOutlap"><option value="on">ピットから1周＋フォーメーションラップ</option><option value="form">フォーメーションラップだけ</option><option value="off">なし（すぐスタート）</option></select>
-      &nbsp; 周回数 <select id="wlaps"><option value="1">1（ピットインなし）</option><option value="3">3（ピットインなし）</option><option value="5" selected>5</option><option value="10">10</option><option value="20">20</option><option value="30">30</option><option value="50">50</option><option value="75">75</option><option value="100">100</option></select>
+    <div class="row2"><span class="f"><i>予想の種類</i><button class="chip btype on" data-t="win">優勝</button><button class="chip btype" data-t="podium">3位以内</button></span>
+      <span class="f"><i>賭ける額</i><button class="chip bamt on" data-a="100">100</button><button class="chip bamt" data-a="500">500</button><button class="chip bamt" data-a="1000">1000</button><button class="chip bamt" data-a="all">全部</button></span>
+      <span class="f"><i>天気</i><select id="betWxSel"><option value="random" selected>ランダム</option><option value="sun">晴れ</option><option value="cloud">くもり</option><option value="rain">雨</option><option value="shower">途中から雨</option><option value="storm">豪雨</option></select></span>
+      <span class="f"><i>時間帯</i><select id="betTodSel"><option value="random" selected>ランダム</option><option value="morning">朝</option><option value="day">昼</option><option value="evening">夕方</option><option value="night">夜</option></select></span>
+      <span class="f"><i>サーキット</i><select id="betTrack"><option value="1">ハーバー市街地</option><option value="2">マリーナ・ヘアピン</option><option value="3">シーサイド・ブリッジ</option></select></span>
+      <span class="f"><i>スタート前</i><select id="betOutlap"><option value="on">ピットから1周＋フォーメーションラップ</option><option value="form">フォーメーションラップだけ</option><option value="off">なし（すぐスタート）</option></select></span>
+      <span class="f"><i>周回数</i><select id="wlaps"><option value="1">1（ピットインなし）</option><option value="3">3（ピットインなし）</option><option value="5" selected>5</option><option value="10">10</option><option value="20">20</option><option value="30">30</option><option value="50">50</option><option value="75">75</option><option value="100">100</option></select></span>
       <button class="chip hidden" id="resetCoins">コインを1000に戻す</button></div>
     <div id="betWx"></div>
     <div id="betList"></div>
