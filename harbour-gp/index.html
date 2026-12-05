@@ -46,18 +46,38 @@
   .keys b { display: inline-block; min-width: 26px; padding: 2px 7px; border: 1px solid rgba(255,255,255,0.35); border-radius: 5px; text-align: center; font-weight: 600; margin-right: 3px; font-size: 12px; }
   .btn { pointer-events: auto; display: inline-block; padding: 12px 26px; border-radius: 10px; border: none; background: var(--accent); color: #fff; font-weight: 800; font-size: 16px; letter-spacing: 0.06em; cursor: pointer; }
   .btn.ghost { background: transparent; border: 1px solid rgba(255,255,255,0.4); margin-left: 8px; }
-  .opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 6px 0 12px; font-size: 13px; }
-  .opts .opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-  .opts .opt.wide { grid-column: 1 / -1; }
-  .opts .opt span { opacity: .8; white-space: nowrap; }
-  .opts .opt select { width: 60%; min-width: 0; }
-  .opts .opt.wide select { width: 72%; }
-  .optHead { font-size: 11px; letter-spacing: .14em; opacity: .55; margin-top: 12px; font-weight: 700; }
+  /* 設定欄。**行ごとに幅が変わらないよう格子で組む**。
+     以前は flex の space-between で、ラベルの長さによって選択欄の左端が
+     ばらばらになり、縦に目で追えなかった。 */
+  .opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; margin: 8px 0 14px; font-size: 13px; }
+  .opts .opt { display: grid; grid-template-columns: minmax(88px, 40%) 1fr; align-items: center; gap: 10px; min-width: 0;
+               background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09);
+               border-radius: 9px; padding: 9px 11px; transition: border-color .15s, background .15s; }
+  .opts .opt:hover { background: rgba(255,255,255,0.07); border-color: rgba(255,255,255,0.18); }
+  .opts .opt:focus-within { border-color: var(--accent); background: rgba(255,255,255,0.08); }
+  .opts .opt.wide { grid-column: 1 / -1; grid-template-columns: minmax(88px, 19%) 1fr; }
+  /* ラベルは読ませたいので薄くしすぎない。長い名前は折り返す（はみ出すより良い） */
+  .opts .opt span { opacity: .92; font-size: 12.5px; line-height: 1.35; white-space: normal; }
+  .opts .opt select { width: 100%; min-width: 0; }
+  /* 見出し。以前は opacity .55 の小さな文字で、設定の一部に見えていた。
+     明るくして横線を引き、区切りだと分かるようにする */
+  .optHead { display: flex; align-items: center; gap: 10px; font-size: 11.5px; letter-spacing: .14em;
+             opacity: .95; margin: 18px 0 2px; font-weight: 700; color: #dfe6ee; }
+  .optHead::before { content: ""; width: 3px; height: 13px; border-radius: 2px; background: var(--accent); flex: none; }
+  .optHead::after { content: ""; flex: 1; height: 1px; background: rgba(255,255,255,0.14); }
   .btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .btnrow .btn { margin-left: 0; padding: 11px 10px; font-size: 14px; }
   .btnrow:not(.small) .btn { flex: 1 1 0; white-space: nowrap; }
   @media (max-width: 560px) { .opts { grid-template-columns: 1fr; } }
-  .opts select { background: #111; color: #fff; border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; padding: 5px 8px; font-size: 14px; }
+  /* 選択欄。指で押せる高さにし、矢印を自前で描いて見た目を揃える */
+  .opts select { appearance: none; -webkit-appearance: none;
+                 background-color: #0d1116; color: #fff; border: 1px solid rgba(255,255,255,0.26);
+                 border-radius: 7px; padding: 8px 30px 8px 10px; font-size: 14px; min-height: 36px;
+                 cursor: pointer; transition: border-color .15s;
+                 background-image: url("data:image/svg+xml;utf8,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 12 8%27><path d=%27M1 1.5 6 6.5 11 1.5%27 fill=%27none%27 stroke=%27%23cdd6e0%27 stroke-width=%271.6%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/></svg>");
+                 background-repeat: no-repeat; background-position: right 10px center; background-size: 11px 7px; }
+  .opts select:hover { border-color: rgba(255,255,255,0.45); }
+  .opts select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   #loadbar { height: 4px; background: rgba(255,255,255,0.15); border-radius: 2px; overflow: hidden; margin-top: 14px; }
   #loadbar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
   table.res { width: 100%; border-collapse: collapse; font-size: 13px; margin: 12px 0 18px; }

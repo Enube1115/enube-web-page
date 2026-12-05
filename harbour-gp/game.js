@@ -4429,6 +4429,57 @@ function assistBrake(c) {
 }
 
 
+// ---- 車の材質を上げる ----
+// cars.glb は Blender から出したままで、車体の塗装が「金属 0.35」で塗られている。
+// 金属として塗ると色が暗く濁り、プラスチックのように見える。実車の塗装は
+// **色の層のうえに透明なクリア層**が乗っているので、金属度を下げて clearcoat を
+// 足すほうが本物に近い。**名前で選び、知らない材質には触らない。**
+const _matUpgraded = new Map();
+function upgradeCarMat(src) {
+  if (!src || !src.isMaterial) return src;
+  if (_matUpgraded.has(src)) return _matUpgraded.get(src);
+  const n = src.name || "";
+  // 標準材質から物理材質を作り直す。copy() は使わない
+  // （物理材質の copy は相手に clearcoat などがある前提で、標準材質から呼ぶと壊れる）
+  const physical = (opt) => {
+    const q = new THREE.MeshPhysicalMaterial({
+      color: src.color ? src.color.clone() : undefined,
+      map: src.map || null, normalMap: src.normalMap || null,
+      roughness: src.roughness, roughnessMap: src.roughnessMap || null,
+      metalness: src.metalness, metalnessMap: src.metalnessMap || null,
+      aoMap: src.aoMap || null, aoMapIntensity: src.aoMapIntensity,
+      emissive: src.emissive ? src.emissive.clone() : undefined,
+      emissiveMap: src.emissiveMap || null, emissiveIntensity: src.emissiveIntensity,
+      alphaMap: src.alphaMap || null, side: src.side,
+      transparent: src.transparent, opacity: src.opacity,
+      vertexColors: src.vertexColors, flatShading: src.flatShading,
+    });
+    if (src.normalScale && q.normalScale) q.normalScale.copy(src.normalScale);
+    Object.assign(q, opt);
+    q.name = n;
+    return q;
+  };
+  let out = src;
+  if (/_Paint$/.test(n)) {
+    out = physical({ metalness: 0.08, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.045, envMapIntensity: 1.25 });
+  } else if (/_Helmet$/.test(n)) {
+    out = physical({ metalness: 0.05, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.1 });
+  } else if (n === "Carbon") {
+    out = physical({ metalness: 0.15, roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.18, envMapIntensity: 1.1 });
+  } else if (n === "Visor") {
+    out = physical({ metalness: 0.9, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.4 });
+  } else if (n === "Tyre") {
+    // ゴムはほぼ光らない。0.75 ではプラスチックに見えていた
+    src.roughness = 0.97; src.metalness = 0; src.envMapIntensity = 0.5; src.needsUpdate = true;
+  } else if (n === "TyreBand") {
+    src.roughness = 0.88; src.metalness = 0; src.needsUpdate = true;
+  } else if (n === "Rim") {
+    src.roughness = 0.22; src.envMapIntensity = 1.3; src.needsUpdate = true;
+  }
+  _matUpgraded.set(src, out);
+  return out;
+}
+
 // ======================= 読み込み =======================
 const loader = new GLTFLoader();
 // 車のデータを読むための部品（lib/meshopt_decoder.js）。無い時は画面に理由を出す
@@ -4452,6 +4503,7 @@ loader.load("./assets/cars.glb", (gltf) => {
       body.rotation.set(0, 0, 0); grp.add(body);
       body.traverse((m) => {
         if (!m.isMesh) return; m.castShadow = true; m.receiveShadow = true;
+        m.material = upgradeCarMat(m.material);
         // 雨の日などに点滅させるテールランプは車ごとの材質にする
         if (m.material && m.material.name === "RainLight") { car.rainMat = m.material = m.material.clone(); }
       });
@@ -4465,6 +4517,7 @@ loader.load("./assets/cars.glb", (gltf) => {
         const w = src.clone(); w.rotation.set(0, 0, 0);
         w.traverse((m) => {
           if (!m.isMesh) return; m.castShadow = true;
+          m.material = upgradeCarMat(m.material);
           // タイヤ側面の色帯は車ごとに色を変える（今はいているタイヤの種類）
           if (m.material && m.material.name === "TyreBand") { if (!car.bandMat) car.bandMat = m.material.clone(); m.material = car.bandMat; }
         });
