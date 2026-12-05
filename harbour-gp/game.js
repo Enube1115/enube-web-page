@@ -32,6 +32,8 @@ function applyQuality(q) {
   renderer.setPixelRatio(high ? Math.min(devicePixelRatio, 1.5) : 1);
   renderer.shadowMap.enabled = high;
   sun.castShadow = high;
+  // **クリアコートはスマホで重い**。車22台ぶんかかるので、軽い画質では切る
+  for (const [mat, want] of _clearcoatWant) mat.clearcoat = high ? want : 0;
   scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
 }
 
@@ -291,7 +293,11 @@ let ROAD_MAT = null, BUILD_MAT = null;
 {
   const road = ribbon(-HALF, HALF, 0, 0, 1, null, 12);
   asphaltTex.repeat.set(3, 1);
-  const m = std({ map: asphaltTex, roughness: 0.85, color: 0x9a9a9a, side: THREE.DoubleSide });
+  // **異方性フィルタ**。これが無いと、遠くの路面が灰色のにじみに潰れる。
+  // 斜めに見る面ほど効くので、道路では効果が大きいわりに負荷は小さい。
+  asphaltTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  // 実際のアスファルトはもう少し暗い。0x9a9a9a は明るすぎてコンクリートに見えていた
+  const m = std({ map: asphaltTex, roughness: 0.88, color: 0x8b8b8d, side: THREE.DoubleSide });
   mesh(road, m); ROAD_MAT = m;
   for (const sd of [-1, 1]) {
     mesh(ribbon(sd * (HALF - 0.45), sd * (HALF - 0.3), 0.01, 0.01, 2), std({ color: 0xe8e8e8, roughness: 0.6, side: THREE.DoubleSide }));
@@ -4435,6 +4441,8 @@ function assistBrake(c) {
 // **色の層のうえに透明なクリア層**が乗っているので、金属度を下げて clearcoat を
 // 足すほうが本物に近い。**名前で選び、知らない材質には触らない。**
 const _matUpgraded = new Map();
+// クリアコートは描画が重い。画質「軽い」では切れるよう、材質と本来の値を覚えておく
+const _clearcoatWant = new Map();
 function upgradeCarMat(src) {
   if (!src || !src.isMaterial) return src;
   if (_matUpgraded.has(src)) return _matUpgraded.get(src);
@@ -4457,6 +4465,7 @@ function upgradeCarMat(src) {
     if (src.normalScale && q.normalScale) q.normalScale.copy(src.normalScale);
     Object.assign(q, opt);
     q.name = n;
+    if (q.clearcoat) _clearcoatWant.set(q, q.clearcoat);
     return q;
   };
   let out = src;
