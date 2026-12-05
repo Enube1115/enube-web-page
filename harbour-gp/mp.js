@@ -78,6 +78,22 @@ export function closeReasonText(code, reason = "") {
   return reason ? `${t}（${reason}）` : t;
 }
 
+// 通信そのものが成立しなかったとき、fetch は TypeError「Failed to fetch」を投げる。
+// 原因は回線の遮断・サーバーの停止・CORS ヘッダの無い応答などで、**番号も理由も付かない**。
+// そのまま画面に出すと何も分からないので、ここで日本語に言い換える。
+// （2026-11-30 の障害では、この表示のせいで切り分けに時間がかかった）
+export const NET_FAIL_TEXT = "サーバーにつながりませんでした（通信が遮断されているか、サーバーが止まっています）";
+
+async function fetchJson(url, init) {
+  let r;
+  try {
+    r = await fetch(url, init);
+  } catch {
+    throw new Error(NET_FAIL_TEXT);
+  }
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+
 export class MP {
   constructor({ base } = {}) {
     this.base = (base || "http://127.0.0.1:18788").replace(/\/+$/, "");
@@ -101,11 +117,10 @@ export class MP {
   // ---------------- 部屋 ----------------
 
   async create() {
-    const r = await fetch(`${this.base}/api/rooms`, {
+    const { status, body: j } = await fetchJson(`${this.base}/api/rooms`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
     });
-    const j = await r.json().catch(() => ({}));
-    if (r.status !== 201) throw new Error(j.error ? `${j.error}` : `HTTP ${r.status}`);
+    if (status !== 201) throw new Error(j.error ? `${j.error}` : `HTTP ${status}`);
     this.code = j.code;
     this.log(`部屋を作りました: ${j.display}`, "ok");
     return j;
@@ -113,16 +128,14 @@ export class MP {
 
   async state() {
     if (!this.code) throw new Error("部屋コードがありません");
-    const r = await fetch(`${this.base}/api/rooms/${this.code}/state`);
-    return { status: r.status, body: await r.json().catch(() => ({})) };
+    return await fetchJson(`${this.base}/api/rooms/${this.code}/state`);
   }
 
   async extend(seq) {
-    const r = await fetch(`${this.base}/api/rooms/${this.code}/extend`, {
+    return await fetchJson(`${this.base}/api/rooms/${this.code}/extend`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ seq }),
     });
-    return { status: r.status, body: await r.json().catch(() => ({})) };
   }
 
   connect(code) {
