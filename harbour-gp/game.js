@@ -1695,21 +1695,17 @@ function showWatchResults() {
   resultShown = true; state = "finished"; ["wtop", "ticker"].forEach((id) => $(id).classList.add("hidden"));
   const ord = order(), lead = ord[0];
   const pos = BET.car ? ord.indexOf(BET.car) + 1 : 0;
-  const hit = BET.car && (BET.type === "win" ? pos === 1 : pos <= 3);
-  let line = "";
   if (BET.car && !BET.done) {
     BET.done = true;
-    if (hit) { const pay = Math.floor(BET.amount * BET.odds); coins += pay; line = `<div class="betres win">🎉 当たり！ ${BET.car.code} は ${pos}位　＋${pay.toLocaleString()} コイン（${BET.odds}倍）</div>`; }
-    else line = `<div class="betres lose">はずれ… ${BET.car.code} は ${BET.car.dnf ? "リタイア" : pos + "位"}　−${BET.amount.toLocaleString()} コイン</div>`;
-    saveCoins(); BET.line = line; recordBet(hit);
-    if (seasonRace && SEASON) { SEASON.hits = (SEASON.hits || 0) + (hit ? 1 : 0); store.set("hgp_season", SEASON); }
+    const r = BET.car.dsq ? "失格" : BET.car.dnf ? "リタイア" : pos + "位";
+    BET.line = `<div class="betres">注目した <b>${BET.car.code} ${BET.car.driver}</b> は <b>${r}</b></div>`;
   }
   const podium = ord.slice(0, 3).map((o, k) => `<div class="pod p${k + 1}"><div class="pn">${k + 1}</div><div class="sw" style="background:${o.color}"></div><div class="pc">${o.code}</div><div class="pd">${o.driver}</div><div class="pt">${o.teamName}</div></div>`).join("");
   const dnfs = cars.filter((o) => o.dnf).map((o) => o.code);
   const summary = `天気: ${WX.label}${SC.count ? ` ・ セーフティカー ${SC.count}回` : ""}${dnfs.length ? ` ・ リタイア ${dnfs.join(", ")}` : ""}`;
   const RP = racePoints();
   const ruleNote = FL.cutShort ? `<div style="font-size:12px;color:#ffb4a8;margin:4px 0">赤旗でレースが途中で終了（${winnerLaps()}/${LAPS}周）。本物のルールどおり、走った割合に応じてポイントを減らしています${winnerLaps() < 2 ? "（2周未満なのでポイントなし）" : ""}</div>` : "";
-  $("wresBody").innerHTML = `${BET.line || ""}${ruleNote}<div class="coins">所持コイン <b>${coins.toLocaleString()}</b> <span style="opacity:.65;font-size:12px;margin-left:10px">${summary}</span></div><div class="podium">${podium}</div>
+  $("wresBody").innerHTML = `${BET.line || ""}${ruleNote}<div class="coins">${summary}</div><div class="podium">${podium}</div>
     <table class="res">${ord.map((o, k) => {
       const t = o.dsq ? "失格" : o.dnf ? "リタイア" : !classified(o) ? "完走扱いにならず（周回不足）" : k === 0 ? fmt(o.finishTime) + (o.pen ? ` (+${o.pen}s)` : "") : o.finished ? `${finGap(o, lead, 3)}${o.pen ? ` (+${o.pen}s)` : ""}` : (o.dist < (LAPS - 1) * L ? `+${LAPS - Math.floor(o.dist / L)}周` : "走行中");
       return `<tr class="${o === BET.car ? "me" : ""}"><td>${k + 1}</td><td><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${o.color};margin-right:6px"></span>${o.code} ${o.driver} <small>${(o.stints || [o.tyre || "M"]).join("→")}</small></td><td style="opacity:.6">${o.teamName}</td><td style="text-align:right">${t}</td><td style="text-align:right;color:#ffd84a">${RP[o.code] ? RP[o.code] + "点" : ""}</td><td style="text-align:right;${fastest.car === o ? "color:#c86bff;font-weight:700" : "opacity:.7"}">${fmt(o.best)}</td></tr>`;
@@ -1725,7 +1721,7 @@ function showWatchResults() {
 }
 
 // ---- 予想（ベット）画面 ----
-let betSel = null, betType = "win", betAmt = 100, betGrid = [];
+let betSel = null, betGrid = [];     // betSel は「注目して追いかける車」。賭けではない
 function openBet() {
   MODE = "watch"; state = "title"; paused = false; resultShown = false; leaderDoneT = -1;
   clearInterval(resTimer); finishCheer = 0; confetti = []; flagG.clearRect(0, 0, flagC.width, flagC.height);
@@ -1738,7 +1734,6 @@ function openBet() {
   resetIncidents();
   rollWeather($("betWxSel").value); rollTOD($("betTodSel").value);     // 予想画面で選んだ天気・時間帯（ランダムも可）
   betGrid = qualifying();
-  computeOdds(betGrid);
   betSel = null;
   renderBet();
   // 予選順に並べて見せる
@@ -1748,39 +1743,27 @@ function openBet() {
 function statBar(v, lo, hi) { const p = clamp((v - lo) / (hi - lo), 0.05, 1); return `<i style="width:${Math.round(p * 100)}%"></i>`; }
 function z100(c) { return (27.8 / Math.min(12.5 * c.pwr, 13.5 * Math.sqrt(c.pwr)) + 0.35).toFixed(1); }
 function renderBet() {
-  $("coinsNow").textContent = coins.toLocaleString();
   $("betWx").innerHTML = (seasonRace && SEASON ? `<b style="color:#b993ff">観戦シーズン 第${SEASON.round}戦／全${SEASON.total}戦</b> ・ ` : "") + `コース: <b>${TRK.name}</b> ・ 天気: <b>${WX.icon} ${WX.label}</b>（${TOD_JP[TOD.sel] || ""}・スタート 現地時間 <b>${fmtClock(TOD.h0)}</b>／ピット出口オープン ${fmtClock(TOD.h0 - 40 / 60)}） ― ${WX.note}${QNOTE ? `<br><span style="opacity:.8">${QNOTE}</span>` : ""}`;
   $("betList").innerHTML = betGrid.map((c, k) => {
-    const odds = betType === "win" ? c.oddsWin : c.oddsPod;
     return `<div class="brow${c === betSel ? " sel" : ""}" data-k="${k}">
       <span class="gp">${k + 1}</span><span class="sw" style="background:${c.color}"></span>
       <span class="bn"><b>${c.code}</b> ${c.driver}${WX.kind !== "sun" && WX.kind !== "cloud" ? (c.rainSkill > 0.45 ? '<i class="rw">雨◎</i>' : c.rainSkill < -0.45 ? '<i class="rw" style="background:#555">雨×</i>' : "") : ""}<br><small>${c.teamName}・${c.T.trait}</small></span>
       <span class="bs"><span title="最高速">速${statBar(c.vtop, 85, 93)}</span><span title="加速">加${statBar(c.pwr, 0.92, 1.15)}</span><span title="コーナー">曲${statBar(c.gripF, 0.95, 1.07)}</span><span title="ブレーキ">止${statBar(c.brkF, 0.96, 1.08)}</span></span>
       <span class="bq">予選 ${fmt(c.qtime).slice(2)} <span class="bt">${tyreBadge(c.startTyre || "M")}</span><br><small>${Math.round(c.vtop * 3.6)}km/h ・ 0-100 ${z100(c)}秒</small></span>
-      <span class="bo">${odds}倍</span></div>`;
+      </div>`;
   }).join("");
   $("betList").querySelectorAll(".brow").forEach((el) => (el.onclick = () => { betSel = betGrid[+el.dataset.k]; renderBet(); }));
-  document.querySelectorAll(".btype").forEach((b) => b.classList.toggle("on", b.dataset.t === betType));
-  document.querySelectorAll(".bamt").forEach((b) => b.classList.toggle("on", +b.dataset.a === betAmt || (b.dataset.a === "all" && betAmt === coins)));
-  const amt = Math.min(betAmt, coins);
-  if (betSel && coins <= 0) { $("betInfo").innerHTML = "コインがありません。「コインを1000に戻す」を押すか、予想せずに観戦できます"; $("betGo").textContent = "予想せずに観戦する"; $("resetCoins").classList.remove("hidden"); return; }
-  $("betInfo").innerHTML = betSel ? `<b>${betSel.code}</b> ${betSel.driver} が${betType === "win" ? "優勝" : "3位以内"} に <b>${amt.toLocaleString()}</b> コイン → 当たれば <b>${Math.floor(amt * (betType === "win" ? betSel.oddsWin : betSel.oddsPod)).toLocaleString()}</b> コイン` : "予想するマシンを選んでください（選ばずに観戦だけもOK）";
-  $("betGo").textContent = betSel ? "この予想でスタート" : "予想せずに観戦する";
-  $("resetCoins").classList.toggle("hidden", coins >= 100);
+  $("betInfo").innerHTML = betSel
+    ? `<b>${betSel.code}</b> ${betSel.driver} を追いかけます（★ボタンと F キーで切り替え）`
+    : "追いかける車を選べます（選ばなくても観戦できます）";
+  $("betGo").textContent = "観戦をはじめる";
 }
-document.querySelectorAll(".btype").forEach((b) => (b.onclick = () => { betType = b.dataset.t; renderBet(); }));
-document.querySelectorAll(".bamt").forEach((b) => (b.onclick = () => { betAmt = b.dataset.a === "all" ? coins : +b.dataset.a; renderBet(); }));
 $("wlaps").onchange = () => { WATCH_LAPS = +$("wlaps").value; };
-$("resetCoins").onclick = () => { coins = 1000; saveCoins(); renderBet(); };
 $("betBack").onclick = () => { $("bet").classList.add("hidden"); MODE = "drive"; seasonRace = false; goHome(); };
 function startWatch(auto = false) {
   if (auto && !betSel) { betSel = betGrid[Math.floor(Math.random() * 6)]; }
-  const amt = betSel ? Math.max(0, Math.min(betAmt, coins)) : 0;
-  BET.car = amt > 0 ? betSel : null; BET.type = betType; BET.done = false; BET.line = "";
-  BET.amount = amt;
-  BET.odds = BET.car ? (betType === "win" ? BET.car.oddsWin : BET.car.oddsPod) : 0;
+  BET.car = betSel; BET.done = false; BET.line = "";
   setWCam("tv"); camFollowBet = false; $("camBet").classList.remove("on"); $("camBet").classList.toggle("hidden", !BET.car);
-  if (BET.car) { coins -= BET.amount; saveCoins(); }
   WATCH_LAPS = +$("wlaps").value || 5;
   audio.init(); audio.resume();
   applyQuality($("quality").value);
@@ -3282,31 +3265,9 @@ function qualifying() {
   return [...cars].sort((a, b) => a.qtime - b.qtime);
 }
 // オッズ: 予選タイムとグリッド位置から勝つ確率を見積もる（モンテカルロ）
-function computeOdds(grid) {
-  const tBest = Math.min(...grid.map((c) => c.qtime));
-  const tau = ODDS_TAU * (1 + (WX.kind === "rain" || WX.kind === "storm" ? 0.9 : WX.kind === "shower" ? 0.6 : 0));    // 雨は荒れやすい
-  const w = grid.map((c, k) => Math.exp(-(c.qtime - tBest) / tau - k * ODDS_GRID * (WX.kind === "sun" || WX.kind === "cloud" ? 1 : 0.7)));
-  const nSim = 6000, win = new Array(grid.length).fill(0), pod = new Array(grid.length).fill(0);
-  for (let n = 0; n < nSim; n++) {
-    const ww = w.slice(); let tot = ww.reduce((a, b) => a + b, 0);
-    for (let place = 0; place < 3; place++) {
-      let r = Math.random() * tot, k = 0;
-      while (r > ww[k]) { r -= ww[k]; k++; }
-      if (place === 0) win[k]++; pod[k]++;
-      tot -= ww[k]; ww[k] = 0;
-    }
-  }
-  grid.forEach((c, k) => {
-    const pw = Math.max(win[k] / nSim, 0.002), pp = Math.max(pod[k] / nSim, 0.006);
-    c.oddsWin = clamp(Math.round((0.88 / pw) * 10) / 10, 1.3, 250);
-    c.oddsPod = clamp(Math.round((0.88 / pp) * 10) / 10, 1.05, 120);
-  });
-}
 const ODDS_TAU = 0.4, ODDS_GRID = 0.13;
 // コイン（このブラウザだけに保存される架空のポイント）
-let coins = 1000, QNOTE = "";
-try { const v = parseInt(localStorage.getItem("hgp_coins"), 10); if (Number.isFinite(v)) coins = v; } catch (e) {}
-function saveCoins() { try { localStorage.setItem("hgp_coins", String(coins)); } catch (e) {} }
+let QNOTE = "";
 
 // ======================= レース進行 =======================
 let CRASH_V = 23.6, PRACTICE = false;   // クラッシュになる壁への突っ込み速度(m/s)。やさしい=なし / ふつう=85km/h / つよい=58km/h
@@ -3882,9 +3843,8 @@ const STATS = Object.assign({ races: 0, wins: 0, podiums: 0, bestPos: 0, bestLap
 if (!STATS.bestLapT) STATS.bestLapT = { 1: STATS.bestLap || 0 };     // ベストラップはコースごと
 function saveStats() { store.set("hgp_stats", STATS); renderStats(); }
 function renderStats() {
-  const pct = STATS.bets ? Math.round((STATS.hits / STATS.bets) * 100) : 0;
-  $("stats").innerHTML = `<b>あなたの記録</b><br>観戦 予想 ${STATS.bets}回 ・ 的中 ${STATS.hits}回（${pct}%） ・ 最高コイン ${STATS.maxCoins.toLocaleString()}`
-    + `<br>観戦シーズン 完走 ${STATS.seasons}回` + (SEASON ? ` ・ <b style="color:#b993ff">進行中：第${SEASON.round}戦／全${SEASON.total}戦（的中 ${SEASON.hits || 0}回）</b>` : "")
+  $("stats").innerHTML = `<b>あなたの記録</b><br>観戦シーズン 完走 ${STATS.seasons}回`
+    + (SEASON ? ` ・ <b style="color:#b993ff">進行中：第${SEASON.round}戦／全${SEASON.total}戦</b>` : "")
     + `<br>フリー走行 ベストラップ（${TRK.name}）${STATS.bestLapT[TRACK_ID] ? fmt(STATS.bestLapT[TRACK_ID]) : "-"}`;
 }
 function recordDrive() {
@@ -3899,7 +3859,7 @@ function recordDrive() {
   if (isFinite(player.best) && player.best > 0 && (!STATS.bestLapT[TRACK_ID] || player.best < STATS.bestLapT[TRACK_ID])) STATS.bestLapT[TRACK_ID] = player.best;
   saveStats();
 }
-function recordBet(hit) { STATS.bets++; if (hit) STATS.hits++; STATS.maxCoins = Math.max(STATS.maxCoins, coins); saveStats(); }
+
 
 // ---------- ゴースト（自分のベストラップを半透明の車で再生） ----------
 const GHOST_KEY = TRACK_ID === 1 ? "hgp_ghost" : "hgp_ghost_" + TRACK_ID;     // ゴーストはコースごと
@@ -4022,11 +3982,11 @@ $("nextRaceBtn").onclick = () => {
 function showSeasonFinal() {
   clearInterval(resTimer);
   const st = standings(), champ = st.drv[0].c, team = st.team[0].T;
-  STATS.seasons++; STATS.seasonHits = (STATS.seasonHits || 0) + (SEASON.hits || 0); saveStats();
+  STATS.seasons++; saveStats();
   $("wresTitle").textContent = "シーズン終了";
   renderSeasonBox(true, "wSeasonBox");
   $("wresBody").innerHTML = `<div class="betres win">🏆 チャンピオン：${champ.driver}（${champ.teamName}） ・ チーム優勝：${team.name}</div>
-    <div class="coins">あなたの予想 ${SEASON.hits || 0} / ${SEASON.total} 回的中 ・ 所持コイン <b>${coins.toLocaleString()}</b></div>
+
     <table class="res">${SEASON.hist.map((h) => `<tr><td>第${h.r}戦</td><td>優勝 ${h.win}</td><td>予想 ${h.bet}${h.betPos ? `（${h.betPos}位）` : ""}</td><td style="opacity:.7">${h.wx}</td></tr>`).join("")}</table>`;
   ["wAgain", "wNextBtn", "wContinue"].forEach((id) => $(id).classList.add("hidden"));
   document.querySelectorAll("#wresult .replayBtn").forEach((b) => b.classList.add("hidden"));
@@ -4352,7 +4312,7 @@ function applyTODLook(v) {
 // ======================= 設定の保存・運転アシスト =======================
 const SET_IDS = ["track", "laps", "diff", "wx", "tod", "tyreSel", "assistSel", "ghostSel", "voiceSel", "quality", "wlaps", "betWxSel", "betTodSel", "betOutlap"];
 function saveSettings() {
-  const o = { sound: audio.isOn(), betType, betAmt: betAmt === coins ? "all" : betAmt };
+  const o = { sound: audio.isOn() };
   for (const id of SET_IDS) o[id] = $(id).value;
   o.track = String(TRACK_ID);
   store.set("hgp_settings", o);
@@ -4364,8 +4324,7 @@ function saveSettings() {
   }
   $("track").value = String(TRACK_ID);
   if (SETTINGS.sound === false) audio.setOn(false);
-  if (SETTINGS.betType) betType = SETTINGS.betType;
-  if (SETTINGS.betAmt) betAmt = SETTINGS.betAmt === "all" ? 1000 : +SETTINGS.betAmt || 100;
+
   WATCH_LAPS = +$("wlaps").value || 5;
 })();
 for (const id of SET_IDS) if (id !== "track") $(id).addEventListener("change", saveSettings);
@@ -4588,7 +4547,7 @@ function syncCars(dt) {
 let lastT = performance.now(), fpsAcc = 0, fpsN = 0;
 window.__cam = camera;
 window.__occ = () => (focus ? isOccluded(focus) : false);
-window.__game = { openReplay, closeReplay, rep: () => REPLAY, REC, STATS, season: () => SEASON, ghost: () => GHOST, TOD, rollTOD, setShot: (t, c) => setShot(t, c), lockShot: (t) => { shotT = t; }, WX, SC, FL, INC, PIT, rollWeather, redFlag, deploySC, startCrash, startSpin, retire, damageCar, TYRES, ticks: () => tickerLog, cars: () => cars, player: () => player, state: () => state, L, order, BET, DRS, get coins() { return coins; }, openBet, startWatch, grid: () => betGrid, mode: () => MODE, shot: () => shot + ":" + (focus && focus.code) };
+window.__game = { openReplay, closeReplay, rep: () => REPLAY, REC, STATS, season: () => SEASON, ghost: () => GHOST, TOD, rollTOD, setShot: (t, c) => setShot(t, c), lockShot: (t) => { shotT = t; }, WX, SC, FL, INC, PIT, rollWeather, redFlag, deploySC, startCrash, startSpin, retire, damageCar, TYRES, ticks: () => tickerLog, cars: () => cars, player: () => player, state: () => state, L, order, BET, DRS, openBet, startWatch, grid: () => betGrid, mode: () => MODE, shot: () => shot + ":" + (focus && focus.code) };
 // テスト用: 描画せずにレースを早送り
 window.__repStep = (dt) => { if (REPLAY) { replayStep(dt); syncCars(dt); updateCamera(dt); } };
 window.__bot = null;   // テスト用: プレイヤーをキーボード風に操作する関数

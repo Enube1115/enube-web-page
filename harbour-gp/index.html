@@ -119,7 +119,8 @@
   #fcard .fbet { width: 100%; font-size: 12px; color: #ffcc00; }
   #bet .card { width: min(880px, 96vw); }
   #betList { max-height: 46vh; overflow-y: auto; margin: 10px 0; border: 1px solid rgba(255,255,255,.1); border-radius: 8px; }
-  .brow { display: grid; grid-template-columns: 22px 6px 1fr 150px 150px 64px; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.06); cursor: pointer; font-size: 13px; }
+  /* 列は 順位・色・名前・性能バー・予選タイム の5つ（倍率の列は廃止） */
+  .brow { display: grid; grid-template-columns: 22px 6px 1fr 150px 150px; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid rgba(255,255,255,.06); cursor: pointer; font-size: 13px; }
   .brow:hover { background: rgba(255,255,255,.06); }
   .brow.sel { background: #fff; color: #000; }
   .brow small { opacity: .65; font-size: 11px; }
@@ -129,10 +130,8 @@
   .brow .bs i { display: block; height: 5px; background: #e10600; border-radius: 3px; }
   .brow.sel .bs i { background: #000; }
   .brow .bq { font-size: 12px; text-align: right; }
-  .brow .bo { font-weight: 900; font-size: 15px; text-align: right; color: #ffcc00; }
-  .brow.sel .bo { color: #b07800; }
   .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; font-size: 14px; }
-  /* 予想画面の設定。以前はラベルが裸のテキストで一列に流し込まれていて、
+  /* 観戦の設定画面。以前はラベルが裸のテキストで一列に流し込まれていて、
      どのラベルがどの選択欄のものか分からず、折り返す位置も毎回変わっていた。
      タイトル画面と同じく、ラベルと中身を1枚のカードにまとめる。 */
   #bet .row2 { gap: 8px 12px; }
@@ -150,9 +149,8 @@
   #bet .row2 .f select:hover { border-color: rgba(255,255,255,0.45); }
   #bet .row2 .f select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   #betInfo { margin: 8px 0 14px; font-size: 14px; }
-  .betres { font-size: 18px; font-weight: 800; margin: 6px 0; padding: 10px 12px; border-radius: 8px; }
-  .betres.win { background: rgba(52,199,89,.2); color: #7dffa0; }
-  .betres.lose { background: rgba(255,59,48,.15); color: #ff9a92; }
+  /* 結果画面で「注目した車が何位だったか」を出す帯 */
+  .betres { font-size: 18px; font-weight: 800; margin: 6px 0; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,.08); }
   .coins { font-size: 14px; opacity: .9; margin: 4px 0 10px; }
   .podium { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 10px 0; }
   .pod { background: rgba(255,255,255,.06); border-radius: 10px; padding: 10px; text-align: center; }
@@ -279,7 +277,7 @@
   <button class="chip spd" data-s="8">×8</button>
   <button class="chip wcam on" data-m="tv" title="中継カメラ（自動で切り替わる）">📺<span class="lbl"> 中継</span></button><button class="chip wcam" data-m="car" title="左の順位表で選んだ車を追う（もう一度押すと車載）">🚗<span class="lbl"> 車を選ぶ</span></button><button class="chip wcam" data-m="pit" title="ピットの映像">🔧<span class="lbl"> ピット</span></button>
   <button class="chip hidden" id="wResBtn" style="background:#ffcc00;color:#000">結果を見る</button>
-  <button class="chip" id="camBet">★<span class="lbl"> 予想した車を追う</span></button><button class="chip" id="wPause" title="一時停止（Esc / P / スペース）"><b style="letter-spacing:-1px">❙❙</b><span class="lbl"> 一時停止</span></button></div>
+  <button class="chip" id="camBet">★<span class="lbl"> 注目の車を追う</span></button><button class="chip" id="wPause" title="一時停止（Esc / P / スペース）"><b style="letter-spacing:-1px">❙❙</b><span class="lbl"> 一時停止</span></button></div>
 <div id="gridBar" class="hud hidden"><span id="gridLbl" class="glbl">カメラ</span>
   <span id="gridCams"><button class="chip gcam" data-g="auto">自動</button><button class="chip gcam" data-g="top" title="上から">上</button><button class="chip gcam" data-g="front" title="先頭の前から">前</button><button class="chip gcam" data-g="side" title="コース脇から">横</button><button class="chip gcam" data-g="lights" title="シグナルを見上げる">信号</button><button class="chip gcam" data-g="rear" title="最後尾から">後ろ</button><button class="chip gcam" data-g="onboard" title="ポールの車載">車載</button></span>
   <button class="chip" id="olSkip" style="background:#ffcc00;color:#000">スタートまで飛ばす</button></div>
@@ -291,8 +289,8 @@
 <div id="title" class="screen">
   <div class="card">
     <h1>HARBOUR <span>GP</span></h1>
-    <p>港町の市街地サーキットを舞台にした、11チーム22台のF1風レース。<br><b>観戦＆予想</b>：全車が自動で走るレースの勝者を予想してコインを賭ける（メイン）。<br><b>観戦シーズン</b>：5レースを続けて予想し、ポイントでチャンピオンが決まる。<br><b>フリー走行</b>：黒い #27 でひとりで好きなだけ走ってタイムを縮める。</p>
-    <div class="btnrow"><button class="btn" id="watchBtn" disabled style="background:#ffcc00;color:#000;font-size:17px;padding:14px 10px">観戦＆予想（メイン）</button></div>
+    <p>港町の市街地サーキットを舞台にした、11チーム22台のF1風レース。<br><b>観戦</b>：全車が自動で走るレースをテレビ中継のように見る（メイン）。<br><b>観戦シーズン</b>：5レースを続けて見て、ドライバーとチームのポイントでチャンピオンが決まる。<br><b>フリー走行</b>：黒い #27 でひとりで好きなだけ走ってタイムを縮める。</p>
+    <div class="btnrow"><button class="btn" id="watchBtn" disabled style="background:#ffcc00;color:#000;font-size:17px;padding:14px 10px">観戦（メイン）</button></div>
     <div class="btnrow"><button class="btn" id="seasonBtn" disabled style="background:#7a3cff">観戦シーズン（全5戦）</button><button class="btn" id="startBtn" disabled style="background:#2b2f36;border:1px solid rgba(255,255,255,.3)">読み込み中…</button></div>
     <div class="btnrow small"><button class="chip" id="helpBtn">遊び方（旗・ピット・タイヤ）</button><button class="chip hidden" id="seasonQuit">シーズンをやめる</button><a class="btn ghost siteBtn hidden" style="text-decoration:none;margin-left:0;padding:6px 14px;font-size:13px">サイトのトップへ</a></div>
     <div id="loadbar"><div></div></div>
@@ -328,27 +326,25 @@
 
 <div id="bet" class="screen hidden">
   <div class="card">
-    <h1 style="font-size:30px">予想して <span>観戦</span></h1>
-    <p>予選の結果が出ました。勝つと思うマシンを選んでコインを賭けよう。所持コイン <b id="coinsNow">1000</b>（ゲーム内だけの架空のコインです）</p>
-    <div class="row2"><span class="f"><i>予想の種類</i><button class="chip btype on" data-t="win">優勝</button><button class="chip btype" data-t="podium">3位以内</button></span>
-      <span class="f"><i>賭ける額</i><button class="chip bamt on" data-a="100">100</button><button class="chip bamt" data-a="500">500</button><button class="chip bamt" data-a="1000">1000</button><button class="chip bamt" data-a="all">全部</button></span>
-      <span class="f"><i>天気</i><select id="betWxSel"><option value="random" selected>ランダム</option><option value="sun">晴れ</option><option value="cloud">くもり</option><option value="rain">雨</option><option value="shower">途中から雨</option><option value="storm">豪雨</option></select></span>
+    <h1 style="font-size:30px">レースを <span>観戦</span></h1>
+    <p>予選の結果が出ました。気になるマシンを選ぶと、そのマシンを追いかけて観戦できます（選ばなくても観戦できます）。</p>
+    <div class="row2"><span class="f"><i>天気</i><select id="betWxSel"><option value="random" selected>ランダム</option><option value="sun">晴れ</option><option value="cloud">くもり</option><option value="rain">雨</option><option value="shower">途中から雨</option><option value="storm">豪雨</option></select></span>
       <span class="f"><i>時間帯</i><select id="betTodSel"><option value="random" selected>ランダム</option><option value="morning">朝</option><option value="day">昼</option><option value="evening">夕方</option><option value="night">夜</option></select></span>
       <span class="f"><i>サーキット</i><select id="betTrack"><option value="1">ハーバー市街地</option><option value="2">マリーナ・ヘアピン</option><option value="3">シーサイド・ブリッジ</option></select></span>
       <span class="f"><i>スタート前</i><select id="betOutlap"><option value="on">ピットから1周＋フォーメーションラップ</option><option value="form">フォーメーションラップだけ</option><option value="off">なし（すぐスタート）</option></select></span>
       <span class="f"><i>周回数</i><select id="wlaps"><option value="1">1（ピットインなし）</option><option value="3">3（ピットインなし）</option><option value="5" selected>5</option><option value="10">10</option><option value="20">20</option><option value="30">30</option><option value="50">50</option><option value="75">75</option><option value="100">100</option></select></span>
-      <button class="chip hidden" id="resetCoins">コインを1000に戻す</button></div>
+      </div>
     <div id="betWx"></div>
     <div id="betList"></div>
     <div id="betInfo"></div>
-    <button class="btn" id="betGo">この予想でスタート</button><button class="btn ghost" id="betBack">タイトルに戻る</button>
+    <button class="btn" id="betGo">観戦をはじめる</button><button class="btn ghost" id="betBack">タイトルに戻る</button>
     <p style="font-size:12px;opacity:.6;margin-top:10px">速=最高速 加=加速 曲=コーナー 止=ブレーキ。オッズは予選タイムとスタート位置から計算。レースは調子の波・ミス・オーバーテイクモード（2026年ルール）・抜き合い・天気・クラッシュとセーフティカーで毎回変わります。雨◎＝雨に強いドライバー。</p>
   </div>
 </div>
 
 <div id="wresult" class="screen hidden">
   <div class="card" style="width:min(640px,94vw)"><h1 id="wresTitle">RESULT</h1>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn" id="wAgain">次のレースを予想</button><button class="btn hidden" id="wNextBtn" style="background:#7a3cff">次のレースへ</button><button class="btn ghost" id="wContinue" style="margin-left:0">続きを見る（ウイニングラン）</button><button class="btn ghost replayBtn" style="margin-left:0">リプレイを見る</button><button class="btn ghost homeBtn" style="margin-left:0">タイトルに戻る</button><a class="btn ghost siteBtn hidden" style="text-decoration:none;margin-left:0">サイトのトップへ</a></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn" id="wAgain">次のレースを見る</button><button class="btn hidden" id="wNextBtn" style="background:#7a3cff">次のレースへ</button><button class="btn ghost" id="wContinue" style="margin-left:0">続きを見る（ウイニングラン）</button><button class="btn ghost replayBtn" style="margin-left:0">リプレイを見る</button><button class="btn ghost homeBtn" style="margin-left:0">タイトルに戻る</button><a class="btn ghost siteBtn hidden" style="text-decoration:none;margin-left:0">サイトのトップへ</a></div>
   <div id="wSeasonBox" class="seasonBoxW"></div>
   <div id="wresBody"></div></div>
 </div>
@@ -393,7 +389,7 @@
   <input type="range" id="rpSeek" min="0" max="1000" value="0">
   <button class="chip rpSpd" data-s="0.5">×0.5</button><button class="chip rpSpd on" data-s="1">×1</button><button class="chip rpSpd" data-s="2">×2</button><button class="chip rpSpd" data-s="4">×4</button>
   <select id="rpEvents"></select>
-  <select id="rpCam"><option value="tv">テレビ中継カメラ</option><option value="me">自分（予想）の車を追う</option><option value="lead">トップを追う</option></select>
+  <select id="rpCam"><option value="tv">テレビ中継カメラ</option><option value="me">注目した車を追う</option><option value="lead">トップを追う</option></select>
   <button class="chip" id="rpClose">閉じる</button>
   <div id="rpInfo"></div>
 </div>
@@ -426,7 +422,7 @@
     <p><i class="ty" style="border-color:#ff3030">S</i> ソフト＝速いがすぐ減る ・ <i class="ty" style="border-color:#ffd21a">M</i> ミディアム ・ <i class="ty" style="border-color:#f2f2f2">H</i> ハード＝遅いが長持ち ・ <i class="ty" style="border-color:#2fd060">I</i> インター＝小雨 ・ <i class="ty" style="border-color:#2f80ff">W</i> ウェット＝大雨<br>
     右下の「残り○%」が減ると急に遅くなります。<b>B</b> でピット予約 → スタート直線の入口を通ると自動でピットへ。<b>T</b> で替えるタイヤを選べます。3周レースはピットなし。</p>
     <h3>その他</h3>
-    <p>観戦シーズン＝5レースを続けて予想。ドライバー・チームのポイント（1位25点〜10位1点、ファステストラップ＋1点）でチャンピオンが決まる。フリー走行＝ひとりで好きなだけ周回してタイムを縮める（ゴーストで自己ベストと勝負）。リプレイ＝観戦の結果画面から。</p>
+    <p>観戦シーズン＝5レースを続けて観戦。ドライバー・チームのポイント（1位25点〜10位1点、ファステストラップ＋1点）でチャンピオンが決まる。フリー走行＝ひとりで好きなだけ周回してタイムを縮める（ゴーストで自己ベストと勝負）。リプレイ＝観戦の結果画面から。</p>
     <button class="btn" id="helpClose">閉じる</button> <button class="btn ghost" id="tipsReset" style="margin-left:0">ヒントをもう一度出す</button>
   </div>
 </div>
