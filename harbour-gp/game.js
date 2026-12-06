@@ -3266,7 +3266,6 @@ function qualifying() {
   for (const c of cars) c.startTyre = startTyreFor(c);
   return [...cars].sort((a, b) => a.qtime - b.qtime);
 }
-// オッズ: 予選タイムとグリッド位置から勝つ確率を見積もる（モンテカルロ）
 const ODDS_TAU = 0.4, ODDS_GRID = 0.13;
 // コイン（このブラウザだけに保存される架空のポイント）
 let QNOTE = "";
