@@ -1732,7 +1732,9 @@ function openBet() {
   $("title").classList.add("hidden");
   $("bet").classList.remove("hidden");
   resetIncidents();
-  rollWeather($("betWxSel").value); rollTOD($("betTodSel").value);     // 予想画面で選んだ天気・時間帯（ランダムも可）
+  // **最初の画面で選んだ天気・時間帯をそのまま使う**（観戦でもフリー走行でも同じ設定）。
+  // 以前は観戦画面に別の選択欄があり、二重に設定することになっていた。
+  rollWeather($("wx").value); rollTOD($("tod").value);
   betGrid = qualifying();
   betSel = null;
   renderBet();
@@ -4310,7 +4312,7 @@ function applyTODLook(v) {
 }
 
 // ======================= 設定の保存・運転アシスト =======================
-const SET_IDS = ["track", "laps", "diff", "wx", "tod", "tyreSel", "assistSel", "ghostSel", "voiceSel", "quality", "wlaps", "betWxSel", "betTodSel", "betOutlap"];
+const SET_IDS = ["track", "laps", "diff", "wx", "tod", "tyreSel", "assistSel", "ghostSel", "voiceSel", "quality", "wlaps", "betOutlap"];
 function saveSettings() {
   const o = { sound: audio.isOn() };
   for (const id of SET_IDS) o[id] = $(id).value;
@@ -4328,18 +4330,13 @@ function saveSettings() {
   WATCH_LAPS = +$("wlaps").value || 5;
 })();
 for (const id of SET_IDS) if (id !== "track") $(id).addEventListener("change", saveSettings);
-document.querySelectorAll(".btype, .bamt").forEach((b) => b.addEventListener("click", saveSettings));
-// 観戦の予想画面で天気・時間帯を変えたら、その条件で予選をやり直してオッズを出し直す
-for (const id of ["betWxSel", "betTodSel"]) $(id).addEventListener("change", () => {
+// 観戦の設定画面を開いている間に天気・時間帯を変えたら、その条件で予選をやり直す。
+// （最初の画面で変えた場合は、観戦を始めるときに読み込まれるので何もしなくてよい）
+for (const id of ["wx", "tod"]) $(id).addEventListener("change", () => {
+  if ($("bet").classList.contains("hidden")) return;
   const keep = betSel ? betSel.code : null;
   openBet();
   if (keep) { betSel = betGrid.find((c) => c.code === keep) || null; renderBet(); }
-});
-// 観戦の予想画面からサーキットを変える
-$("betTrack").value = String(TRACK_ID);
-$("betTrack").addEventListener("change", () => {
-  store.set("hgp_after", "bet"); store.set("hgp_after_season", seasonRace);
-  $("track").value = $("betTrack").value; $("track").dispatchEvent(new Event("change"));
 });
 // コースを変えたら作り直す（ページを読み直す）
 $("track").addEventListener("change", () => {

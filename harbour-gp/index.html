@@ -295,7 +295,7 @@
     <div class="btnrow small"><button class="chip" id="helpBtn">遊び方（旗・ピット・タイヤ）</button><button class="chip hidden" id="seasonQuit">シーズンをやめる</button><a class="btn ghost siteBtn hidden" style="text-decoration:none;margin-left:0;padding:6px 14px;font-size:13px">サイトのトップへ</a></div>
     <div id="loadbar"><div></div></div>
     <div id="stats"></div>
-    <div class="optHead">コース・天気・フリー走行の設定</div>
+    <div class="optHead">コース・天気の設定（観戦・フリー走行の両方に効きます）</div>
     <div class="opts">
       <label class="opt wide"><span>コース</span><select id="track"><option value="1">ハーバー市街地（高速・トンネル）</option><option value="2">マリーナ・ヘアピン（テクニカル）</option><option value="3">シーサイド・ブリッジ（海の上の橋・立体交差）</option></select></label>
       <label class="opt hidden"><span>周回数</span><select id="laps"><option value="3" selected>3</option></select></label>
@@ -328,10 +328,7 @@
   <div class="card">
     <h1 style="font-size:30px">レースを <span>観戦</span></h1>
     <p>予選の結果が出ました。気になるマシンを選ぶと、そのマシンを追いかけて観戦できます（選ばなくても観戦できます）。</p>
-    <div class="row2"><span class="f"><i>天気</i><select id="betWxSel"><option value="random" selected>ランダム</option><option value="sun">晴れ</option><option value="cloud">くもり</option><option value="rain">雨</option><option value="shower">途中から雨</option><option value="storm">豪雨</option></select></span>
-      <span class="f"><i>時間帯</i><select id="betTodSel"><option value="random" selected>ランダム</option><option value="morning">朝</option><option value="day">昼</option><option value="evening">夕方</option><option value="night">夜</option></select></span>
-      <span class="f"><i>サーキット</i><select id="betTrack"><option value="1">ハーバー市街地</option><option value="2">マリーナ・ヘアピン</option><option value="3">シーサイド・ブリッジ</option></select></span>
-      <span class="f"><i>スタート前</i><select id="betOutlap"><option value="on">ピットから1周＋フォーメーションラップ</option><option value="form">フォーメーションラップだけ</option><option value="off">なし（すぐスタート）</option></select></span>
+    <div class="row2"><span class="f"><i>スタート前</i><select id="betOutlap"><option value="on">ピットから1周＋フォーメーションラップ</option><option value="form">フォーメーションラップだけ</option><option value="off">なし（すぐスタート）</option></select></span>
       <span class="f"><i>周回数</i><select id="wlaps"><option value="1">1（ピットインなし）</option><option value="3">3（ピットインなし）</option><option value="5" selected>5</option><option value="10">10</option><option value="20">20</option><option value="30">30</option><option value="50">50</option><option value="75">75</option><option value="100">100</option></select></span>
       </div>
     <div id="betWx"></div>
