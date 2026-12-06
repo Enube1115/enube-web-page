@@ -1723,7 +1723,7 @@ function showWatchResults() {
 // ---- 予想（ベット）画面 ----
 let betSel = null, betGrid = [];     // betSel は「注目して追いかける車」。賭けではない
 function openBet() {
-  MODE = "watch"; state = "title"; paused = false; resultShown = false; leaderDoneT = -1;
+  MODE = "watch"; state = "title"; paused = false; resultShown = false; leaderDoneT = -1; pfShown = false;
   clearInterval(resTimer); finishCheer = 0; confetti = []; flagG.clearRect(0, 0, flagC.width, flagC.height);
   ["tower", "wtop", "ticker", "fcard", "map", "speedo", "wresult", "pause", "result", "tl", "times", "board", "help", "tyreHud", "flagBanner"].forEach((id) => $(id).classList.add("hidden"));
   $("lights").style.display = "none"; $("msg").style.opacity = 0; msgT = 0;
@@ -3220,7 +3220,7 @@ buildPitLane();
 // ======================= モード・DRS・予選 =======================
 let MODE = "drive", WATCH_LAPS = 5, GRID = [], speedMul = 1;
 let focus = null, shot = "chase", shotT = 0, shotPt = null, shotPassed = false, shotNew = false;
-let fastest = { t: Infinity, car: null }, tickerQ = [], eventT = 0, leaderDoneT = -1;
+let fastest = { t: Infinity, car: null }, tickerQ = [], eventT = 0, leaderDoneT = -1, pfShown = false;
 const BET = { car: null, type: "win", amount: 0, odds: 0, done: false };
 const viewCar = () => (MODE === "watch" ? focus : player);
 // DRSゾーン: 直線（曲がれる速さが最高速近い区間）の長い2か所
@@ -3318,7 +3318,7 @@ function setupRace(gridIn = null) {
   startLamps.forEach((l) => (l.material.emissiveIntensity = 0));
   state = "countdown";
   $("lights").style.display = "flex"; [...$("lights").children].forEach((l) => l.classList.remove("on"));
-  fastest = { t: Infinity, car: null }; tickerQ = []; eventT = 0; leaderDoneT = -1;
+  fastest = { t: Infinity, car: null }; tickerQ = []; eventT = 0; leaderDoneT = -1; pfShown = false;
   const driveHud = ["tl", "times", "board", "map", "speedo", "help", "tyreHud"], watchHud = ["tower", "wtop", "ticker", "fcard", "map", "speedo"];
   [...driveHud, ...watchHud].forEach((id) => $(id).classList.add("hidden"));
   (watch ? watchHud : driveHud).forEach((id) => $(id).classList.remove("hidden"));
@@ -3416,6 +3416,8 @@ function beginFormation() {
 // グリッドでの待ち時間（スタート15分前〜0分）: 本物と同じボードの合図。実際は約20秒で進む
 const GW = { on: false, t: 0, dur: 20, k: 0 };
 const GW_BOARDS = [
+  // 本物のスタート前の流れ。分数は実際の進行に合わせている
+  [12, "ANTHEM", "国歌斉唱 ― ドライバーとチームがグリッドに整列する"],
   [10, "10 MIN", "10分前 ― チーム関係者以外はグリッドから退去"],
   [5, "5 MIN", "5分前 ― 全車タイヤを装着（これ以降の作業はペナルティ）"],
   [3, "3 MIN", "3分前 ― タイヤウォーマーを外す"],
@@ -3631,6 +3633,13 @@ function stepRace(dt) {
       });
     }
     if (leaderDoneT >= 0) { leaderDoneT += dt; if ((cars.every((c) => c.finished || c.dnf) || leaderDoneT > (estRaceTime() / Math.max(LAPS, 1)) * (1.5 + WX.wet * 0.5) + 15) && !resultShown && !(RS.on && RS.ph !== "leave" && leaderDoneT < 200)) showWatchResults(); }
+    // ゴール後、クールダウンラップを走り終えたころにパルクフェルメへ。
+    // 本物では、ここでマシンが指定の場所に集められ、FIA が規則違反を調べる。
+    // その間チームはマシンに触れない（だから車高やウイングを直せない）。
+    if (!pfShown && resultShown && leaderDoneT > (estRaceTime() / Math.max(LAPS, 1)) + 25) {
+      pfShown = true;
+      ticker("🅿️ パルクフェルメ ― 上位3台が指定の場所へ。ここから FIA の車両検査。チームはマシンに触れない");
+    }
   }
 }
 
