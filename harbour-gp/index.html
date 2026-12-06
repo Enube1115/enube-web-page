@@ -423,8 +423,12 @@
     <button class="btn" id="helpClose">閉じる</button> <button class="btn ghost" id="tipsReset" style="margin-left:0">ヒントをもう一度出す</button>
   </div>
 </div>
-<script type="module" src="./game.js"></script>
+<!-- **?v= を付ける理由**：index.html と game.js は別々にキャッシュされる。
+     片方だけ新しくなると、新しい HTML から消した要素を古い JS が触りにいって
+     読み込みが途中で止まり、ゲームが完全に動かなくなる（実際に起きた）。
+     中身を変えたら v の数字を1つ増やすこと。 -->
+<script type="module" src="./game.js?v=2"></script>
 <!-- オンライン対戦の操作パネル（`?mp=0` で出さない。単機プレイには影響しない） -->
-<script type="module" src="./mp-ui.js"></script>
+<script type="module" src="./mp-ui.js?v=2"></script>
 </body>
 </html>
