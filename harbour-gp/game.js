@@ -200,7 +200,9 @@ const wrapDs = (d) => (d > L / 2 ? d - L : d < -L / 2 ? d + L : d);
 const smooth01 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 // ピットレーン（スタート直線の観客席側）: S_FIN からの距離。A〜B=入口, B〜C=速度制限区間, C〜D=出口
 const PIT_SD = Math.sign(TR.nx[FIN_I]) || 1;
-const PIT = { A: -150, B: -100, C: 100, D: 150, lane: 10.5, box: 15, lim: 80 / 3.6, wall: 18.5 };     // ピットレーンは時速80km以下（本物と同じ）
+const PIT = { A: -150, B: -100, C: 100, D: 150, lane: 10.5, box: 15, lim: 80 / 3.6, wall: 18.5 };
+// ピット出口の信号。本物と同じく、閉まっているときは赤・出てよいときは緑
+const PIT_LIGHT = { red: null, green: null };     // ピットレーンは時速80km以下（本物と同じ）
 const pitRel = (s) => wrapDs(s - S_FIN);
 const inPitGap = (i) => { const r = pitRel(TR.s[i]); return (r > PIT.A - 2 && r < PIT.B) || (r > PIT.C && r < PIT.D + 2); };
 const inPitZone = (i) => { const r = pitRel(TR.s[i]); return r > PIT.A - 10 && r < PIT.D + 10; };
@@ -1973,6 +1975,18 @@ function setTyre(c, t) {
 // スタート直線の観客席側。S_FIN からの距離で場所を決める
 const boxRel = (c) => -85 + TEAMS.indexOf(c.T) * 16;
 const PIT_CREW = [];
+// ピット出口の信号を状態に合わせて光らせる。
+// 赤になるのは、ピットがまだ開いていない時・グリッド整列中（出口閉鎖）・赤旗のとき。
+// それ以外は緑。レース中は基本ずっと緑で、本物と同じ。
+function updatePitLight() {
+  if (!PIT_LIGHT.red) return;
+  const closed = state === "title"
+    || (state === "countdown" && GW.on)
+    || (state === "outlap" && TOD.h < TOD.h0 - 40 / 60)
+    || !!FL.red;
+  PIT_LIGHT.red.emissiveIntensity = closed ? 5 : 0;
+  PIT_LIGHT.green.emissiveIntensity = closed ? 0 : 4;
+}
 function buildPitLane() {
   const i0 = idxAtS(S_FIN + PIT.A), nI = Math.round((PIT.D - PIT.A) / DS);
   const outerLat = (c) => { const r = PIT.A + c * DS; return r < PIT.B ? lerp(WALL - 0.3, PIT.wall, smooth01((r - PIT.A) / (PIT.B - PIT.A))) : r > PIT.C ? lerp(PIT.wall, WALL - 0.3, smooth01((r - PIT.C) / (PIT.D - PIT.C))) : PIT.wall; };
@@ -1998,6 +2012,26 @@ function buildPitLane() {
     const m = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.01, 0.3), white); m.position.set(TR.x[i] + TR.nx[i] * PIT_SD * PIT.lane, 0.014, TR.z[i] + TR.nz[i] * PIT_SD * PIT.lane);
     m.rotation.y = Math.atan2(TR.tx[i], TR.tz[i]); scene.add(m);
     void lt;
+  }
+  // ピット出口の信号機。出口ラインの少し手前、ピットレーンの外側に立てる。
+  // 本物では、閉鎖中は赤が点き、出てよくなると緑に変わる。
+  {
+    const i = idxAtS(S_FIN + PIT.C + 14), lat = PIT.lane + 2.4;
+    const g = new THREE.Group();
+    g.position.set(TR.x[i] + TR.nx[i] * PIT_SD * lat, 0, TR.z[i] + TR.nz[i] * PIT_SD * lat);
+    g.rotation.y = Math.atan2(TR.tx[i], TR.tz[i]);
+    const poleM = std({ color: 0x9aa0a8, metalness: 0.7, roughness: 0.4 });
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.0, 8), poleM); pole.position.y = 1.5; g.add(pole);
+    const boxM = std({ color: 0x15171b, roughness: 0.85 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.96, 0.3), boxM); box.position.y = 3.3; g.add(box);
+    // 灯体は進行方向に軸を向け、円い面が走ってくる車のほうを向くようにする
+    PIT_LIGHT.red = std({ color: 0x2a0806, emissive: 0xff2a18, emissiveIntensity: 0, roughness: 0.5 });
+    PIT_LIGHT.green = std({ color: 0x042a12, emissive: 0x19ff6b, emissiveIntensity: 0, roughness: 0.5 });
+    for (const [mat, y] of [[PIT_LIGHT.red, 3.55], [PIT_LIGHT.green, 3.05]]) {
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.34, 12), mat);
+      l.rotation.x = Math.PI / 2; l.position.set(0, y, 0); g.add(l);
+    }
+    scene.add(g);
   }
   // ガレージ（チームカラーの看板付き）と作業場所
   const gm = std({ color: 0x2b2e33, roughness: 0.7 }), dark = std({ color: 0x0c0d10, roughness: 0.9 });
@@ -4587,7 +4621,7 @@ function frame(now) {
     updateCamera(dt);
     if (MODE === "watch") { if (state !== "title") updateWatchHUD(dt); } else updateHUD(dt);
   }
-  if (cars.length) { updateTips(paused ? 0 : dt); updateGhost(); updateSpray(paused ? 0 : dt); updateGuide(); updateFx(paused || REPLAY ? 0 : dt); }
+  if (cars.length) { updateTips(paused ? 0 : dt); updateGhost(); updateSpray(paused ? 0 : dt); updateGuide(); updateFx(paused || REPLAY ? 0 : dt); updatePitLight(); }
   if (resumeT > 0) {
     if (!frame.resumeEnd) frame.resumeEnd = now + resumeT * 1000;
     const left = (frame.resumeEnd - now) / 1000;
