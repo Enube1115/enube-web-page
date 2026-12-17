@@ -435,10 +435,20 @@ function langOf(s){
   return latin/t.length > 0.6 ? 'en-US' : 'ja-JP';
 }
 function autoSpeak(){ try{ return localStorage.getItem('kioku:autospeak') !== 'off'; }catch(e){ return true; } }
+// Mac/iPhoneには「Bubbles」「Bad News」のようなおもしろ音声も英語として入っているので、
+// 自然な声を優先し、おもしろ音声は使わない
+const GOOD_EN = ['Samantha','Ava','Allison','Susan','Zoe','Tom','Alex','Evan','Nathan','Google US English','Microsoft Aria','Microsoft Jenny','Microsoft Guy','Daniel','Karen','Moira'];
+const GOOD_JA = ['Kyoko','O-Ren','Otoya','Hattori','Google 日本語','Microsoft Nanami'];
+const NOVELTY = /Albert|Bad News|Bahh|Bell|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Junior|Ralph|Fred|Kathy|Grandma|Grandpa|Rocko|Eddy|Flo|Reed|Sandy|Shelley|ささやき|オルガン|スーパースター|トリノイド|ベル|道化|震え|ボイン|バブル|チェロ/i;
 function pickVoice(lang){
   const vs = ('speechSynthesis' in window) ? speechSynthesis.getVoices() : [];
-  return vs.find(v => v.lang===lang && /Samantha|Google US English|Alex|Ava|Allison/i.test(v.name))
-      || vs.find(v => v.lang===lang) || vs.find(v => v.lang.startsWith(lang.slice(0,2)));
+  const pref = lang==='en-US' ? GOOD_EN : GOOD_JA;
+  const same = vs.filter(v => v.lang.replace('_','-').startsWith(lang.slice(0,2)) && !NOVELTY.test(v.name));
+  const score = v => {
+    const i = pref.findIndex(p => v.name.startsWith(p));
+    return (i<0 ? 100 : i) - (/Premium|Enhanced|拡張|プレミアム/i.test(v.name) ? 0.5 : 0) + (v.lang.replace('_','-')===lang ? 0 : 50);
+  };
+  return same.sort((a,b) => score(a)-score(b))[0] || null;
 }
 function speak(text){
   if (!('speechSynthesis' in window) || !text) return;
