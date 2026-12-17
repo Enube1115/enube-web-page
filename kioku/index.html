@@ -90,6 +90,10 @@ pre.prompt{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px s
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);
   background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:.92}
+.statline{display:flex;justify-content:center;gap:18px;margin:-4px 0 12px;color:var(--sub);font-size:14px}
+.statline b{color:var(--text);font-size:17px}
+label.check{display:flex;align-items:center;gap:8px;font-size:15px;margin:12px 0;cursor:pointer}
+label.check input{width:20px;height:20px}
 </style>
 </head>
 <body>
@@ -115,7 +119,7 @@ const S = {
   user: null, decks: {}, cards: {}, queue: [], lastSync: { srs_decks: null, srs_cards: null },
   view: 'loading', deckId: null, editId: null, editDraft: null, cur: null, shown: false,
   undo: null, msg: null, err: null, search: '', importTab: 'ai', syncing: false, shownAt: 0,
-  csvText: '', importDeck: '', aiText: '', aiCount: 20
+  csvText: '', importDeck: '', aiText: '', aiCount: 20, aiMode: 'photo', aiDir: 'ja', aiTag: '', impRev: false, logDays: {}
 };
 
 // ====== ユーティリティ ======
@@ -255,6 +259,7 @@ async function sync(silent){
       changed += await pullTable('srs_cards');
       saveLocal();
     }
+    loadStats();
     if (!silent) toast('同期しました');
   }catch(e){
     console.warn(e); if (!silent) toast('同期できませんでした（オフライン？）');
@@ -380,13 +385,36 @@ function answer(rating){
     elapsed_days:log.elapsed_days, scheduled_days:card.scheduled_days,
     stability:card.stability, difficulty:card.difficulty,
     duration_ms: Math.min(600000, Date.now()-S.shownAt), reviewed_at: now.toISOString() } });
-  S.undo = { prev, logId };
+  S.undo = { prev, logId, t: now.getTime() };
+  bumpStat(now.getTime(), 1);
   flush().then(updateSyncBadge);
   nextCard();
 }
+function showAnswer(){
+  if (!S.cur || S.shown) return;
+  S.shown = true; render();
+  const an = $('#ans'); if (an && an.getBoundingClientRect().top > innerHeight*0.6) an.scrollIntoView({behavior:'smooth'});
+  if (autoSpeak()) speakEnglish(S.cur.back);
+}
+function makeReverse(deckId){
+  const cards = deckCards(deckId);
+  const have = new Set(cards.map(c => c.front.trim()+'\u0000'+c.back.trim()));
+  const todo = cards.filter(c => c.front.trim() && c.back.trim() && !have.has(c.back.trim()+'\u0000'+c.front.trim()));
+  if (!todo.length){ toast('逆向きカードはもう全部あります'); return; }
+  if (!confirm(`逆向き（裏→表）のカードを${todo.length}枚作りますか？\n（画像・音声のないテキストだけのカードになります）`)) return;
+  const base = Date.now();
+  todo.forEach((c,i) => {
+    const now = new Date(base+i).toISOString();
+    upsertLocal('srs_cards', { id:uuid(), deck_id:deckId, front:c.back, back:c.front, tags:((c.tags||'')+' 逆').trim(),
+      front_image:null, back_image:null, front_audio:null, back_audio:null,
+      fsrs:newFsrs(), due:now, first_reviewed_at:null, deleted:false, created_at:now });
+  });
+  flush().then(updateSyncBadge); render(); toast(`${todo.length}枚を追加しました`);
+}
 function undo(){
   if (!S.undo) return;
-  const { prev, logId } = S.undo; S.undo = null;
+  const { prev, logId, t } = S.undo; S.undo = null;
+  bumpStat(t, -1);
   S.queue = S.queue.filter(o => !(o.table==='srs_review_logs' && o.row?.id===logId));
   enqueue({ t:'delete', table:'srs_review_logs', id:logId });
   upsertLocal('srs_cards', prev);
@@ -396,6 +424,65 @@ function undo(){
 function nextCard(){
   S.cur = pickNext(S.deckId); S.shown = false; S.shownAt = Date.now();
   render();
+  if (S.cur && autoSpeak()) speakEnglish(S.cur.front);
+}
+
+// ====== 読み上げ（端末の音声合成。無料・オフラインでも動く） ======
+function langOf(s){
+  const t = String(s||'').replace(/[\s\d\p{P}\p{S}]/gu,'');
+  if (!t) return null;
+  const latin = (t.match(/[a-zA-Z]/g)||[]).length;
+  return latin/t.length > 0.6 ? 'en-US' : 'ja-JP';
+}
+function autoSpeak(){ try{ return localStorage.getItem('kioku:autospeak') !== 'off'; }catch(e){ return true; } }
+function pickVoice(lang){
+  const vs = ('speechSynthesis' in window) ? speechSynthesis.getVoices() : [];
+  return vs.find(v => v.lang===lang && /Samantha|Google US English|Alex|Ava|Allison/i.test(v.name))
+      || vs.find(v => v.lang===lang) || vs.find(v => v.lang.startsWith(lang.slice(0,2)));
+}
+function speak(text){
+  if (!('speechSynthesis' in window) || !text) return;
+  const lang = langOf(text); if (!lang) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang; u.rate = lang==='en-US' ? 0.9 : 1;
+  const v = pickVoice(lang); if (v) u.voice = v;
+  speechSynthesis.speak(u);
+}
+function speakEnglish(text){ if (langOf(text)==='en-US') speak(text); }
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => {};
+
+// ====== 学習記録（今日の枚数・連続日数） ======
+function dayKey(t){ const d = new Date(t - DAY_START_HOUR*3600000); return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`; }
+async function loadStats(){
+  if (!S.user || !navigator.onLine) return;
+  try{
+    const since = new Date(Date.now() - 400*86400000).toISOString();
+    const { data, error } = await sb.from('srs_review_logs').select('id,reviewed_at').gte('reviewed_at', since).order('reviewed_at',{ascending:false}).limit(20000);
+    if (error) throw error;
+    S.logDays = {};
+    const ids = new Set(data.map(r => r.id));
+    for (const r of data) { const k = dayKey(Date.parse(r.reviewed_at)); S.logDays[k] = (S.logDays[k]||0)+1; }
+    // まだ送れていない回答も足す
+    for (const o of S.queue) if (o.table==='srs_review_logs' && o.row?.reviewed_at && !ids.has(o.row.id)) {
+      const k = dayKey(Date.parse(o.row.reviewed_at)); S.logDays[k] = (S.logDays[k]||0)+1;
+    }
+    try{ localStorage.setItem(key('stats'), JSON.stringify(S.logDays)); }catch(e){}
+    if (S.view==='home') render();
+  }catch(e){ console.warn(e); }
+}
+function bumpStat(t, d){
+  const k = dayKey(t); S.logDays = S.logDays || {};
+  S.logDays[k] = Math.max(0, (S.logDays[k]||0) + d);
+  try{ localStorage.setItem(key('stats'), JSON.stringify(S.logDays)); }catch(e){}
+}
+function stats(){
+  const days = S.logDays || {};
+  const today = days[dayKey(Date.now())] || 0;
+  let streak = 0, t = Date.now();
+  if (!today) t -= 86400000;            // 今日まだなら昨日から数える（連続は途切れていない）
+  while (days[dayKey(t)]) { streak++; t -= 86400000; }
+  return { today, streak };
 }
 
 // ====== CSV ======
@@ -427,6 +514,21 @@ function toCSV(rows){
 }
 function aiPrompt(){
   const n = Math.max(1, Math.min(200, Number(S.aiCount)||20));
+  if (S.aiMode==='photo'){
+    const jaFront = S.aiDir !== 'en';
+    return `添付した画像（ノート・単語帳・プリントなど）に書かれている語句から、暗記カード用のCSVを作ってください。
+
+ルール:
+- 出力はCSVだけにしてください（前置き・説明・コードブロック記号は不要）
+- 1行目は見出し行で「表,裏,タグ」
+- すべての値をダブルクォート(")で囲む
+- 表：${jaFront ? '日本語の意味' : '英語（単語・熟語）'}
+- 裏：${jaFront ? '英語（単語・熟語）' : '日本語の意味'}
+- 画像にある語句はすべて1行ずつ、漏らさず書き出す（同じ語句が何度も書かれていても1行だけ）
+- 手書きで読みにくいところや、日本語訳と英語の組み合わせが明らかに間違っているところは、正しい意味に直したうえで、タグに「要確認」と付ける
+- 品詞や意味が複数ある語は「・」で区切って主な意味を2つまで
+- タグ：${S.aiTag ? `「${S.aiTag}」` : '単元名など（なくてもよい）'}`;
+  }
   return `あなたは暗記カード作りの専門家です。以下の【内容】から、暗記カードを${n}枚作ってください。
 
 ルール:
@@ -461,7 +563,8 @@ function cardFace(c, showBack){
   const side = (pre) => {
     let h = '';
     if (c[pre+'_image']) h += `<div><img data-media="${esc(c[pre+'_image'])}" alt=""></div>`;
-    if (c[pre]) h += `<div class="txt">${esc(c[pre])}</div>`;
+    if (c[pre]) h += `<div class="txt">${esc(c[pre])}</div>`
+      + (langOf(c[pre])==='en-US' && 'speechSynthesis' in window ? `<button class="audio-btn" data-act="speak" data-side="${pre}">🔈 発音</button>` : '');
     if (c[pre+'_audio']) h += `<button class="audio-btn" data-act="play" data-path="${esc(c[pre+'_audio'])}">▶︎ 音声</button>`;
     return h;
   };
@@ -489,7 +592,9 @@ const views = {
 
   home: () => {
     const decks = Object.values(S.decks).filter(d=>!d.deleted).sort((a,b)=>a.name.localeCompare(b.name,'ja'));
+    const st = stats();
     return `${header('Kioku')}
+    ${decks.length ? `<div class="statline"><span>今日 <b>${st.today}</b> 枚</span><span>🔥 <b>${st.streak}</b> 日連続</span></div>` : ''}
     ${decks.length ? decks.map(d => `<div class="panel deck" data-act="opendeck" data-id="${d.id}">
         <div class="name">${esc(d.name)}</div>${countsHtml(deckCounts(d))}</div>`).join('')
       : `<div class="panel empty">まだデッキがありません。<br>「＋ デッキ」から作るか、AI/CSVで一括追加できます。</div>`}
@@ -532,6 +637,7 @@ const views = {
       </div>
       <p class="muted">定着率を上げると覚えている割合は上がりますが、毎日の復習数も増えます。迷ったら90%。</p>
       <div class="stack"><button class="btn sec" data-act="savedeck">設定を保存</button>
+      <button class="btn sec" data-act="reverse">逆向きカードを作る（裏→表も覚える）</button>
       <button class="btn sec" data-act="export">CSVで書き出す（バックアップ）</button>
       <button class="btn danger" data-act="deldeck">デッキを削除</button></div>
     </div>`;
@@ -603,9 +709,17 @@ const views = {
     <div class="tabs"><button class="${S.importTab==='ai'?'on':''}" data-act="tab" data-t="ai">① AIに作らせる</button>
       <button class="${S.importTab==='csv'?'on':''}" data-act="tab" data-t="csv">② CSVを取り込む</button></div>
     ${S.importTab==='ai' ? `<div class="panel">
+      <div class="tabs" style="margin-bottom:8px"><button class="${S.aiMode==='photo'?'on':''}" data-act="aimode" data-m="photo">📷 ノートの写真から</button>
+        <button class="${S.aiMode!=='photo'?'on':''}" data-act="aimode" data-m="text">📝 文章から</button></div>
+      ${S.aiMode==='photo' ? `
+      <p class="muted" style="margin-top:0">① 下の指示文をコピー → ② ClaudeかChatGPTを開いて、ノートの写真（スクショ）を添付して貼り付け → ③ 返ってきたCSVを「② CSVを取り込む」に貼る。</p>
+      <div class="row">
+        <div><label class="f">表に出すのは</label><select id="aidir"><option value="ja" ${S.aiDir!=='en'?'selected':''}>日本語（英語を答える）</option><option value="en" ${S.aiDir==='en'?'selected':''}>英語（意味を答える）</option></select></div>
+        <div><label class="f">タグ（任意）</label><input type="text" id="aitag" value="${esc(S.aiTag||'')}" placeholder="例：英検準2級"></div>
+      </div>` : `
       <p class="muted" style="margin-top:0">教科書やノートの内容を貼ると、AI（ClaudeやChatGPT）に渡す指示文を作ります。AIの返事（CSV）を②に貼れば取り込めます。</p>
       <label class="f">まとめたい内容</label><textarea id="aitext" style="min-height:140px" placeholder="例：英単語リスト、歴史の授業ノート…">${esc(S.aiText)}</textarea>
-      <label class="f">作るカードの枚数</label><input type="number" id="aicount" min="1" max="200" value="${S.aiCount}">
+      <label class="f">作るカードの枚数</label><input type="number" id="aicount" min="1" max="200" value="${S.aiCount}">`}
       <label class="f">AIへの指示文</label><pre class="prompt" id="promptbox">${esc(aiPrompt())}</pre>
       <div class="stack"><button class="btn" data-act="copyprompt">指示文をコピー</button>
       <div class="row"><button class="btn sec" data-act="openai" data-u="https://claude.ai/new">Claudeを開く</button>
@@ -621,6 +735,7 @@ const views = {
       <textarea id="csvtext" style="min-height:160px" placeholder='"表","裏","タグ"&#10;"apple","りんご","英単語"'>${esc(S.csvText)}</textarea>
       <div class="media-row"><label class="chip">📄 ファイルから読み込む<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" id="csvfile" hidden></label></div>
       <p class="muted" id="csvcount">${rows.length ? `${rows.length}枚を認識しました。1枚目：「${esc(rows[0][0]).slice(0,40)}」→「${esc(rows[0][1]).slice(0,40)}」` : 'まだ認識できたカードはありません'}</p>
+      <label class="check"><input type="checkbox" id="imprev" ${S.impRev?'checked':''}> 逆向き（裏→表）のカードも作る</label>
       <button class="btn" data-act="doimport">取り込む</button>
     </div>`}`;
   },
@@ -628,6 +743,7 @@ const views = {
   settings: () => `${header('設定','home')}
     <div class="panel stack">
       <div class="muted">ログイン中：${esc(S.user?.email||'')}</div>
+      <label class="check"><input type="checkbox" id="autospeak" ${autoSpeak()?'checked':''}> 英語を自動で読み上げる</label>
       <button class="btn sec" data-act="sync">今すぐ同期</button>
       <button class="btn sec" data-act="fullsync">全データを取り直す</button>
       <button class="btn danger" data-act="signout">ログアウト</button>
@@ -714,7 +830,10 @@ document.addEventListener('click', async (ev) => {
     case 'opendeck': S.deckId = a.dataset.id; S.search=''; go('deck'); break;
     case 'backdeck': go('deck'); break;
     case 'study': S.undo=null; S.view='study'; nextCard(); break;
-    case 'show': S.shown = true; render(); const an=$('#ans'); if (an && an.getBoundingClientRect().top > innerHeight*0.6) an.scrollIntoView({behavior:'smooth'}); break;
+    case 'show': showAnswer(); break;
+    case 'speak': if (S.cur) speak(S.cur[a.dataset.side]); break;
+    case 'aimode': S.aiMode = a.dataset.m; render(); break;
+    case 'reverse': makeReverse(S.deckId); break;
     case 'ans': answer(Number(a.dataset.r)); break;
     case 'undo': undo(); break;
     case 'play': ev.preventDefault(); playAudio(a.dataset.path); break;
@@ -768,14 +887,15 @@ document.addEventListener('click', async (ev) => {
         deckId = createDeck(name).id;
       }
       const base = Date.now();
-      rows.forEach((r,i) => {
+      const all = $('#imprev')?.checked ? [...rows, ...rows.map(r => [r[1]||'', r[0]||'', ((r[2]||'')+' 逆').trim()])] : rows;
+      all.forEach((r,i) => {
         const now = new Date(base+i).toISOString();
         upsertLocal('srs_cards', { id:uuid(), deck_id:deckId, front:r[0]||'', back:r[1]||'', tags:r[2]||'',
           front_image:null, back_image:null, front_audio:null, back_audio:null,
           fsrs:newFsrs(), due:now, first_reviewed_at:null, deleted:false, created_at:now });
       });
       S.csvText=''; S.aiText='';
-      toast(`${rows.length}枚を追加しました`);
+      toast(`${all.length}枚を追加しました`);
       flush().then(updateSyncBadge);
       S.deckId = deckId; S.search=''; go('deck'); break; }
   }
@@ -789,6 +909,7 @@ document.addEventListener('input', (ev) => {
   const t = ev.target;
   if (t.id==='search'){ if (!ev.isComposing) applySearch(t); return; }
   if (t.id==='aitext'){ S.aiText = t.value; $('#promptbox').textContent = aiPrompt(); }
+  if (t.id==='aitag'){ S.aiTag = t.value; $('#promptbox').textContent = aiPrompt(); }
   if (t.id==='aicount'){ S.aiCount = t.value; $('#promptbox').textContent = aiPrompt(); }
   if (t.id==='csvtext'){
     S.csvText = t.value; const rows = parseCSV(t.value);
@@ -797,6 +918,9 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('change', async (ev) => {
   const t = ev.target;
+  if (t.id==='aidir'){ S.aiDir = t.value; $('#promptbox').textContent = aiPrompt(); }
+  if (t.id==='imprev') S.impRev = t.checked;
+  if (t.id==='autospeak'){ try{ localStorage.setItem('kioku:autospeak', t.checked?'on':'off'); }catch(e){} toast(t.checked?'自動読み上げON':'自動読み上げOFF'); }
   if (t.id==='impdeck'){ S.importDeck = t.value; $('#newdeckwrap').hidden = t.value!=='__new'; }
   if (t.id==='csvfile' && t.files[0]){
     S.csvText = await t.files[0].text(); render();
@@ -815,7 +939,7 @@ document.addEventListener('change', async (ev) => {
 });
 document.addEventListener('keydown', (ev) => {
   if (S.view!=='study' || ev.target.closest('input,textarea,select')) return;
-  if (ev.key===' ' || ev.key==='Enter'){ ev.preventDefault(); if (!S.shown){ S.shown=true; render(); } else answer(Rating.Good); }
+  if (ev.key===' ' || ev.key==='Enter'){ ev.preventDefault(); if (!S.shown) showAnswer(); else answer(Rating.Good); }
   else if (S.shown && ['1','2','3','4'].includes(ev.key)) answer(Number(ev.key));
   else if (ev.key==='z' || ev.key==='Z') undo();
 });
@@ -831,6 +955,7 @@ function start(user){
   S.user = { id:user.id, email:user.email }; S.err=null; S.msg=null;
   try{ localStorage.setItem('kioku:lastUser', JSON.stringify(S.user)); }catch(e){}
   loadLocal();
+  try{ S.logDays = JSON.parse(localStorage.getItem(key('stats'))||'{}'); }catch(e){ S.logDays = {}; }
   S.view = 'home'; render();
   sync(true);
 }
