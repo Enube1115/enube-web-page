@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kioku</title>
+<meta name="theme-color" content="#4f46e5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Kioku">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#f6f7fb; --panel:#fff; --text:#1c1f2a; --sub:#6b7080; --line:#e4e6ee;
+  --accent:#4f46e5; --accent-soft:#eceafe; --new:#2563eb; --learn:#dc2626; --review:#16a34a;
+  --again:#dc2626; --hard:#d97706; --good:#16a34a; --easy:#2563eb;
+  --radius:14px;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#0f1117; --panel:#1a1d27; --text:#eceef4; --sub:#9aa0b2; --line:#2a2e3b;
+    --accent:#818cf8; --accent-soft:#25264a; --new:#60a5fa; --learn:#f87171; --review:#4ade80; }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+  -webkit-text-size-adjust:100%; -webkit-tap-highlight-color:transparent}
+#app{max-width:680px;margin:0 auto;min-height:100vh;
+  padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+header.bar{display:flex;align-items:center;gap:8px;margin-bottom:16px;min-height:44px}
+header.bar h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{background:none;border:none;color:var(--accent);font-size:16px;padding:8px 6px;cursor:pointer;font-weight:600}
+.sync{font-size:12px;color:var(--sub);display:flex;align-items:center;gap:4px;cursor:pointer;background:none;border:none}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--review)}
+.dot.pending{background:var(--hard)} .dot.off{background:var(--sub)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px}
+.deck{display:flex;align-items:center;gap:12px;cursor:pointer}
+.deck .name{flex:1;font-weight:600;font-size:16px;word-break:break-all}
+.counts{display:flex;gap:10px;font-variant-numeric:tabular-nums;font-weight:700;font-size:15px}
+.c-new{color:var(--new)} .c-learn{color:var(--learn)} .c-review{color:var(--review)}
+.c-zero{color:var(--sub);opacity:.5}
+button.btn{appearance:none;border:none;border-radius:12px;padding:13px 16px;font-size:16px;font-weight:600;
+  cursor:pointer;background:var(--accent);color:#fff;width:100%}
+button.btn.sec{background:var(--accent-soft);color:var(--accent)}
+button.btn.danger{background:transparent;color:var(--learn);border:1px solid var(--line)}
+button.btn:disabled{opacity:.5}
+.row{display:flex;gap:8px} .row>*{flex:1}
+.stack>*+*{margin-top:10px}
+label.f{display:block;font-size:13px;color:var(--sub);margin:12px 0 6px}
+input[type=text],input[type=email],input[type=password],input[type=number],textarea,select{
+  width:100%;font-size:16px;padding:11px 12px;border-radius:10px;border:1px solid var(--line);
+  background:var(--bg);color:var(--text);font-family:inherit}
+textarea{min-height:90px;resize:vertical;line-height:1.5}
+.muted{color:var(--sub);font-size:13px;line-height:1.6}
+.msg{padding:10px 12px;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-size:14px;margin-bottom:12px}
+.msg.err{background:#fde8e8;color:#b91c1c}
+.empty{text-align:center;color:var(--sub);padding:28px 8px;line-height:1.7}
+/* study */
+.study{display:flex;flex-direction:column;min-height:calc(100vh - 140px)}
+.cardface{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  padding:24px 20px;font-size:22px;line-height:1.6;text-align:center;overflow-wrap:anywhere}
+.cardface hr{border:none;border-top:1px solid var(--line);margin:20px 0}
+.cardface img{max-width:100%;max-height:40vh;border-radius:10px;margin:8px 0}
+.cardface .txt{white-space:pre-wrap}
+.audio-btn{display:inline-block;margin:6px;padding:8px 14px;border-radius:20px;border:1px solid var(--line);
+  background:var(--bg);color:var(--text);font-size:15px;cursor:pointer}
+.answers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.answers button{border:none;border-radius:12px;padding:10px 4px;color:#fff;font-weight:700;font-size:15px;cursor:pointer}
+.answers small{display:block;font-weight:500;font-size:12px;opacity:.9;margin-top:2px}
+.a1{background:var(--again)}.a2{background:var(--hard)}.a3{background:var(--good)}.a4{background:var(--easy)}
+.studyinfo{display:flex;justify-content:center;gap:14px;margin-bottom:10px;font-weight:700;font-variant-numeric:tabular-nums}
+.studyinfo .cur{text-decoration:underline}
+/* list */
+.cardrow{padding:12px 4px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:10px}
+.cardrow .q{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cardrow .d{color:var(--sub);font-size:12px;white-space:nowrap}
+.media-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.media-row img{height:60px;border-radius:8px}
+.chip{font-size:13px;padding:6px 10px;border-radius:16px;background:var(--accent-soft);color:var(--accent);border:none;cursor:pointer}
+.chip.rec{background:var(--learn);color:#fff}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:15px;cursor:pointer}
+.tabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+pre.prompt{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;max-height:220px;overflow:auto}
+.hint{position:sticky;bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px;line-height:1.6;box-shadow:0 4px 16px rgba(0,0,0,.08)}
+.kbd{font-size:12px;color:var(--sub);text-align:center;margin-top:8px}
+@media (hover:none){.kbd{display:none}}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);
+  background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:.92}
+</style>
+</head>
+<body>
+<div id="app"><div class="empty">読み込み中…</div></div>
+<div id="toast" class="toast"></div>
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/+esm';
+import { fsrs, generatorParameters, createEmptyCard, Rating } from 'https://cdn.jsdelivr.net/npm/ts-fsrs@6.0.1/+esm';
+
+// ====== 設定 ======
+const SUPABASE_URL = 'https://fadtttgkzyryzjakvrva.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_JVfGO7BS_IhZnHhLRQZlDw_CdCbwIx6';
+const BUCKET = 'srs-media';
+const DAY_START_HOUR = 4;          // 1日の区切り（Ankiと同じ朝4時）
+const LEARN_AHEAD_MIN = 20;        // 他にカードがない時、20分以内の再学習カードを先に出す
+
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' }
+});
+
+// ====== 状態 ======
+const S = {
+  user: null, decks: {}, cards: {}, queue: [], lastSync: { srs_decks: null, srs_cards: null },
+  view: 'loading', deckId: null, editId: null, editDraft: null, cur: null, shown: false,
+  undo: null, msg: null, err: null, search: '', importTab: 'ai', syncing: false, shownAt: 0,
+  csvText: '', importDeck: '', aiText: '', aiCount: 20
+};
+
+// ====== ユーティリティ ======
+const $ = (s) => document.querySelector(s);
+const uuid = () => crypto.randomUUID();
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'),1800); }
+function dayStart(){ const d=new Date(); if(d.getHours()<DAY_START_HOUR) d.setDate(d.getDate()-1); d.setHours(DAY_START_HOUR,0,0,0); return d; }
+function dayEnd(){ return new Date(dayStart().getTime()+86400000); }
+function fmtIvl(ms){
+  const m = ms/60000;
+  if (m < 60) return Math.max(1,Math.round(m))+'分';
+  const h = m/60; if (h < 24) return Math.round(h)+'時間';
+  const d = h/24; if (d < 30) return Math.round(d)+'日';
+  if (d < 365) return (d/30).toFixed(1).replace(/\.0$/,'')+'か月';
+  return (d/365).toFixed(1).replace(/\.0$/,'')+'年';
+}
+const key = (k) => `kioku:${S.user?.id}:${k}`;
+function saveLocal(){
+  try{
+    localStorage.setItem(key('data'), JSON.stringify({ decks:S.decks, cards:S.cards, lastSync:S.lastSync }));
+    localStorage.setItem(key('queue'), JSON.stringify(S.queue));
+  }catch(e){ console.warn(e); }
+}
+function loadLocal(){
+  try{
+    const d = JSON.parse(localStorage.getItem(key('data'))||'null');
+    if (d){ S.decks=d.decks||{}; S.cards=d.cards||{}; S.lastSync=d.lastSync||S.lastSync; }
+    S.queue = JSON.parse(localStorage.getItem(key('queue'))||'[]');
+  }catch(e){ console.warn(e); }
+}
+
+// ====== FSRS ======
+const fCache = {};
+function getF(deck){
+  const r = Math.min(0.97, Math.max(0.7, Number(deck?.retention)||0.9));
+  return fCache[r] ||= fsrs(generatorParameters({ request_retention:r, enable_fuzz:true, maximum_interval:36500 }));
+}
+function toFsrs(row){
+  const c = { ...row.fsrs };
+  c.due = new Date(c.due);
+  c.last_review = c.last_review ? new Date(c.last_review) : undefined;
+  return c;
+}
+function fromFsrs(c){
+  return { ...c, due: new Date(c.due).toISOString(), last_review: c.last_review ? new Date(c.last_review).toISOString() : null };
+}
+function newFsrs(){ return fromFsrs(createEmptyCard(new Date())); }
+
+// ====== 同期（オフラインでも使えるよう、変更はキューに貯めて送る） ======
+let inFlight = new Set();   // 送信中の操作（並べ替え・置き換えしない）
+function enqueue(op){
+  if (op.t === 'upsert'){
+    // 同じ行の未送信の変更は「その場で」置き換える（順番を保つ：デッキ→カード→ログ）
+    const i = S.queue.findIndex(o => o.t==='upsert' && o.table===op.table && o.row.id===op.row.id && !inFlight.has(o));
+    if (i >= 0){ S.queue[i] = op; saveLocal(); updateSyncBadge(); return; }
+  }
+  S.queue.push(op); saveLocal(); updateSyncBadge();
+}
+function upsertLocal(table, row){
+  row.user_id = S.user.id;
+  row.updated_at = new Date().toISOString();
+  if (table==='srs_decks') S.decks[row.id]=row; else if (table==='srs_cards') S.cards[row.id]=row;
+  enqueue({ t:'upsert', table, row: structuredClone(row) });
+}
+let flushing = null;
+function flush(){
+  if (!S.user) return Promise.resolve(false);
+  if (!flushing) flushing = doFlush().finally(() => { flushing = null; inFlight.clear(); });
+  return flushing;
+}
+async function doFlush(){
+  while (S.queue.length){
+    if (!navigator.onLine) return false;
+    // 同じテーブルへの連続した変更はまとめて送る（最大200件）
+    const head = S.queue[0];
+    const batch = [head];
+    if (head.t==='upsert'){
+      for (let i=1; i<S.queue.length && batch.length<200; i++){
+        const o = S.queue[i];
+        if (o.t==='upsert' && o.table===head.table) batch.push(o); else break;
+      }
+    }
+    batch.forEach(o => inFlight.add(o));
+    let error;
+    try{
+      if (head.t==='upsert') ({ error } = await sb.from(head.table).upsert(batch.map(o=>o.row)));
+      else ({ error } = await sb.from(head.table).delete().eq('id', head.id));
+    }catch(e){ error = e; }
+    batch.forEach(o => inFlight.delete(o));
+    if (error){
+      const network = !navigator.onLine || /fetch|network|load failed|timeout/i.test(error.message||'');
+      if (network) return false;
+      head.tries = (head.tries||0)+1;
+      console.error('sync error', error, batch);
+      if (head.tries < 3){ saveLocal(); return false; }
+      S.err = '一部の変更を保存できませんでした：' + error.message;
+    }
+    // 送った操作を「参照で」取り除く（送信中に置き換えられた操作は残る）
+    S.queue = S.queue.filter(o => !batch.includes(o));
+    saveLocal(); updateSyncBadge();
+  }
+  return true;
+}
+async function pullTable(table){
+  const since = S.lastSync[table];
+  let from = 0, max = since;
+  const pendingIds = new Set(S.queue.filter(o=>o.table===table && o.t==='upsert').map(o=>o.row.id));
+  let changed = 0;
+  const store = table==='srs_decks' ? S.decks : S.cards;
+  for(;;){
+    let q = sb.from(table).select('*').order('updated_at',{ascending:true}).order('id',{ascending:true}).range(from, from+999);
+    if (since) q = q.gte('updated_at', since);
+    const { data, error } = await q;
+    if (error) throw error;
+    for (const r of data){
+      if (!max || Date.parse(r.updated_at) > Date.parse(max)) max = r.updated_at;
+      if (pendingIds.has(r.id)) continue;
+      const old = store[r.id];
+      if (r.deleted){ if (old){ delete store[r.id]; changed++; } }
+      else if (!old || JSON.stringify(old) !== JSON.stringify(r)){ store[r.id] = r; changed++; }
+    }
+    if (data.length < 1000) break;
+    from += 1000;
+  }
+  S.lastSync[table] = max;
+  return changed;
+}
+async function sync(silent){
+  if (S.syncing || !S.user) return;
+  S.syncing = true; updateSyncBadge();
+  let changed = 0;
+  try{
+    await flush();
+    if (navigator.onLine){
+      changed += await pullTable('srs_decks');
+      changed += await pullTable('srs_cards');
+      saveLocal();
+    }
+    if (!silent) toast('同期しました');
+  }catch(e){
+    console.warn(e); if (!silent) toast('同期できませんでした（オフライン？）');
+  }finally{
+    S.syncing = false; updateSyncBadge();
+    // 入力中の画面を壊さないよう、データが変わった時だけ一覧画面を描き直す
+    if ((changed || S.err) && (S.view==='home' || S.view==='deck')) render();
+  }
+}
+function updateSyncBadge(){
+  const el = $('#syncbadge'); if (!el) return;
+  const n = S.queue.length;
+  el.innerHTML = `<span class="dot ${!navigator.onLine?'off':(n||S.syncing)?'pending':''}"></span>${
+    S.syncing?'同期中': !navigator.onLine?'オフライン': n?`未送信${n}`:'同期済み'}`;
+}
+
+// ====== メディア（画像・音声） ======
+const urlCache = {};
+async function signedUrl(path){
+  const c = urlCache[path];
+  if (c && c.exp > Date.now()) return c.url;
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 3600);
+  if (error) throw error;
+  urlCache[path] = { url: data.signedUrl, exp: Date.now()+50*60000 };
+  return data.signedUrl;
+}
+async function hydrateMedia(){
+  for (const el of document.querySelectorAll('[data-media]')){
+    const p = el.dataset.media;
+    try{ const u = await signedUrl(p); if (el.tagName==='IMG') el.src=u; else el.dataset.url=u; }
+    catch(e){ if (el.tagName==='IMG') el.alt='（画像を読み込めません）'; }
+  }
+}
+async function compressImage(file){
+  try{
+    const bmp = await createImageBitmap(file);
+    const s = Math.min(1, 1280/Math.max(bmp.width,bmp.height));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(bmp.width*s); cv.height = Math.round(bmp.height*s);
+    cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+    return await new Promise(r=>cv.toBlob(r,'image/jpeg',0.85));
+  }catch(e){ return file; }
+}
+async function uploadMedia(cardId, kind, blob){
+  if (!navigator.onLine) throw new Error('オフラインでは画像・音声を追加できません');
+  const type = blob.type || (kind.includes('image')?'image/jpeg':'audio/mp4');
+  const ext = type.includes('jpeg')?'jpg': type.includes('png')?'png': type.includes('webm')?'webm': type.includes('mpeg')?'mp3': type.includes('wav')?'wav':'m4a';
+  const path = `${S.user.id}/${cardId}/${kind}-${Date.now()}.${ext}`;
+  const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType:type, upsert:true });
+  if (error) throw error;
+  return path;
+}
+let audioEl = null;
+async function playAudio(path){
+  try{
+    const u = await signedUrl(path);
+    if (audioEl) audioEl.pause();
+    audioEl = new Audio(u); await audioEl.play();
+  }catch(e){ toast('音声を再生できません'); }
+}
+let recorder = null, recChunks = [];
+async function toggleRecord(field){
+  if (recorder){ recorder.stop(); return; }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    const mime = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
+    recorder = new MediaRecorder(stream, { mimeType: mime }); recChunks = [];
+    recorder.ondataavailable = e => recChunks.push(e.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(t=>t.stop());
+      const blob = new Blob(recChunks, { type: mime }); recorder = null;
+      const draft = S.editDraft; if (!draft) return;
+      try{ const p = await uploadMedia(draft.id, field, blob); draft[field] = p; toast('録音を追加しました'); }
+      catch(e){ toast(e.message); }
+      render();
+    };
+    recorder.start(); render();
+  }catch(e){ toast('マイクを使えません'); }
+}
+
+// ====== 集計・出題 ======
+function deckCards(id){ return Object.values(S.cards).filter(c => c.deck_id===id && !c.deleted); }
+function deckCounts(deck){
+  const now = Date.now(), end = dayEnd().getTime(), start = dayStart().getTime();
+  let learn=0, review=0, newAvail=0, newToday=0;
+  for (const c of deckCards(deck.id)){
+    const st = c.fsrs.state, due = Date.parse(c.due);
+    if (c.first_reviewed_at && Date.parse(c.first_reviewed_at) >= start) newToday++;
+    if (st===0) newAvail++;
+    else if (st===1 || st===3){ if (due < end) learn++; }
+    else if (due < end) review++;
+  }
+  const newCount = Math.min(newAvail, Math.max(0, (deck.new_per_day??20) - newToday));
+  return { new:newCount, learn, review, total: deckCards(deck.id).length };
+}
+function pickNext(deckId){
+  const deck = S.decks[deckId]; const cards = deckCards(deckId);
+  const now = Date.now(), end = dayEnd().getTime();
+  const byDue = (a,b) => Date.parse(a.due)-Date.parse(b.due);
+  const learning = cards.filter(c => (c.fsrs.state===1||c.fsrs.state===3)).sort(byDue);
+  if (learning[0] && Date.parse(learning[0].due) <= now) return learning[0];
+  const reviews = cards.filter(c => c.fsrs.state===2 && Date.parse(c.due) < end).sort(byDue);
+  if (reviews[0]) return reviews[0];
+  if (deckCounts(deck).new > 0){
+    const nw = cards.filter(c => c.fsrs.state===0).sort((a,b)=> (a.created_at||'').localeCompare(b.created_at||''));
+    if (nw[0]) return nw[0];
+  }
+  if (learning[0] && Date.parse(learning[0].due) <= now + LEARN_AHEAD_MIN*60000) return learning[0];
+  return null;
+}
+function answer(rating){
+  const row = S.cur; if (!row || !S.shown) return;
+  const deck = S.decks[row.deck_id]; const f = getF(deck);
+  const prev = structuredClone(row);
+  const now = new Date();
+  const { card, log } = f.next(toFsrs(row), now, rating);
+  row.fsrs = fromFsrs(card); row.due = row.fsrs.due;
+  if (!row.first_reviewed_at) row.first_reviewed_at = now.toISOString();
+  upsertLocal('srs_cards', row);
+  const logId = uuid();
+  enqueue({ t:'upsert', table:'srs_review_logs', row:{
+    id:logId, user_id:S.user.id, card_id:row.id, rating, state:log.state,
+    elapsed_days:log.elapsed_days, scheduled_days:card.scheduled_days,
+    stability:card.stability, difficulty:card.difficulty,
+    duration_ms: Math.min(600000, Date.now()-S.shownAt), reviewed_at: now.toISOString() } });
+  S.undo = { prev, logId };
+  flush().then(updateSyncBadge);
+  nextCard();
+}
+function undo(){
+  if (!S.undo) return;
+  const { prev, logId } = S.undo; S.undo = null;
+  S.queue = S.queue.filter(o => !(o.table==='srs_review_logs' && o.row?.id===logId));
+  enqueue({ t:'delete', table:'srs_review_logs', id:logId });
+  upsertLocal('srs_cards', prev);
+  S.cur = S.cards[prev.id]; S.shown = false; S.shownAt = Date.now();
+  flush().then(updateSyncBadge); render(); toast('元に戻しました');
+}
+function nextCard(){
+  S.cur = pickNext(S.deckId); S.shown = false; S.shownAt = Date.now();
+  render();
+}
+
+// ====== CSV ======
+function parseCSV(text){
+  text = text.replace(/^\uFEFF/,'').replace(/```[a-zA-Z]*\s*\n?/g,'').replace(/```/g,'').trim();
+  if (!text) return [];
+  const first = text.split('\n')[0];
+  const delim = first.includes('\t') ? '\t' : ',';
+  const rows = []; let row = [], field = '', q = false;
+  for (let i=0;i<text.length;i++){
+    const ch = text[i];
+    if (q){
+      if (ch==='"'){ if (text[i+1]==='"'){ field+='"'; i++; } else q=false; }
+      else field+=ch;
+    } else if (ch==='"' && field==='') q = true;
+    else if (ch===delim){ row.push(field); field=''; }
+    else if (ch==='\n' || ch==='\r'){
+      if (ch==='\r' && text[i+1]==='\n') i++;
+      row.push(field); rows.push(row); row=[]; field='';
+    } else field+=ch;
+  }
+  row.push(field); rows.push(row);
+  const out = rows.map(r=>r.map(s=>s.trim())).filter(r => r.length>=2 && (r[0]||r[1]));
+  if (out.length && /^(表|おもて|front|question|q|質問|問題)$/i.test(out[0][0])) out.shift();
+  return out;
+}
+function toCSV(rows){
+  return rows.map(r=>r.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(',')).join('\n');
+}
+function aiPrompt(){
+  const n = Math.max(1, Math.min(200, Number(S.aiCount)||20));
+  return `あなたは暗記カード作りの専門家です。以下の【内容】から、暗記カードを${n}枚作ってください。
+
+ルール:
+- 出力はCSVだけにしてください（前置き・説明・コードブロック記号は不要）
+- 1行目は見出し行で「表,裏,タグ」
+- すべての値をダブルクォート(")で囲む
+- 表：質問（1枚につき1つの事柄だけを問う。答えが1つに決まる聞き方にする）
+- 裏：答え（短く。必要なら1行の補足を改行せずに付ける）
+- タグ：単元名など（スペース区切り、なくてもよい）
+- 内容に書かれていないことは作らない。数字・用語は内容どおり正確に
+
+【内容】
+${S.aiText.trim() || '（ここに教科書・ノート・単語リストなどを貼る）'}`;
+}
+
+// ====== 画面 ======
+function header(title, back){
+  return `<header class="bar">
+    ${back ? `<button class="iconbtn" data-act="${back}">‹ 戻る</button>` : ''}
+    <h1>${esc(title)}</h1>
+    <button class="sync" id="syncbadge" data-act="sync"></button>
+    ${!back ? `<button class="iconbtn" data-act="go" data-v="settings" aria-label="設定">⚙︎</button>` : ''}
+  </header>
+  ${S.err ? `<div class="msg err">${esc(S.err)}</div>` : ''}
+  ${S.msg ? `<div class="msg">${esc(S.msg)}</div>` : ''}`;
+}
+function countsHtml(c){
+  const z = (n, cls) => `<span class="${n?cls:'c-zero'}">${n}</span>`;
+  return `<div class="counts">${z(c.new,'c-new')}${z(c.learn,'c-learn')}${z(c.review,'c-review')}</div>`;
+}
+function cardFace(c, showBack){
+  const side = (pre) => {
+    let h = '';
+    if (c[pre+'_image']) h += `<div><img data-media="${esc(c[pre+'_image'])}" alt=""></div>`;
+    if (c[pre]) h += `<div class="txt">${esc(c[pre])}</div>`;
+    if (c[pre+'_audio']) h += `<button class="audio-btn" data-act="play" data-path="${esc(c[pre+'_audio'])}">▶︎ 音声</button>`;
+    return h;
+  };
+  return `<div class="cardface">${side('front')}${showBack ? `<hr id="ans">${side('back')}` : ''}</div>`;
+}
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+
+const views = {
+  loading: () => `<div class="empty">読み込み中…</div>`,
+
+  login: () => `
+    <header class="bar"><h1>Kioku</h1></header>
+    <div class="panel stack">
+      <p class="muted" style="margin:0">FSRSで復習を最適化する暗記カード。iPhone・iPad・Macで同期します。</p>
+      ${S.err ? `<div class="msg err">${esc(S.err)}</div>` : ''}
+      ${S.msg ? `<div class="msg">${esc(S.msg)}</div>` : ''}
+      <button class="btn" data-act="google">Googleでログイン</button>
+      ${isIOS && standalone ? `<p class="muted">ホーム画面のアプリでGoogleログインがうまくいかない時は、下のメールでログインしてください。</p>` : ''}
+      <hr style="border:none;border-top:1px solid var(--line);margin:16px 0">
+      <label class="f">メールアドレス</label><input type="email" id="em" autocomplete="email">
+      <label class="f">パスワード（6文字以上）</label><input type="password" id="pw" autocomplete="current-password">
+      <div class="row"><button class="btn sec" data-act="signin">ログイン</button><button class="btn sec" data-act="signup">新規登録</button></div>
+    </div>`,
+
+  home: () => {
+    const decks = Object.values(S.decks).filter(d=>!d.deleted).sort((a,b)=>a.name.localeCompare(b.name,'ja'));
+    return `${header('Kioku')}
+    ${decks.length ? decks.map(d => `<div class="panel deck" data-act="opendeck" data-id="${d.id}">
+        <div class="name">${esc(d.name)}</div>${countsHtml(deckCounts(d))}</div>`).join('')
+      : `<div class="panel empty">まだデッキがありません。<br>「＋ デッキ」から作るか、AI/CSVで一括追加できます。</div>`}
+    <div class="row" style="margin-top:8px">
+      <button class="btn sec" data-act="newdeck">＋ デッキ</button>
+      <button class="btn sec" data-act="go" data-v="import">AI・CSVで追加</button>
+    </div>
+    <p class="muted" style="text-align:center;margin-top:14px">
+      <span class="c-new">■</span> 新規　<span class="c-learn">■</span> 学習中　<span class="c-review">■</span> 復習</p>
+    ${isIOS && !standalone ? `<div class="hint">📲 <b>アプリとして使うには</b>：Safariの共有ボタン（□↑）→「ホーム画面に追加」</div>` : ''}`;
+  },
+
+  deck: () => {
+    const d = S.decks[S.deckId]; if (!d) { S.view='home'; return views.home(); }
+    const c = deckCounts(d);
+    const list = deckCards(d.id)
+      .filter(x => !S.search || (x.front+' '+x.back+' '+x.tags).toLowerCase().includes(S.search.toLowerCase()))
+      .sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||''));
+    const due = x => x.fsrs.state===0 ? '新規' : (Date.parse(x.due)<Date.now() ? '期限' : fmtIvl(Date.parse(x.due)-Date.now())+'後');
+    return `${header(d.name,'home')}
+    <div class="panel stack">
+      <div style="display:flex;justify-content:center">${countsHtml(c)}</div>
+      <button class="btn" data-act="study" ${c.new+c.learn+c.review===0?'disabled':''}>
+        ${c.new+c.learn+c.review===0 ? '今日の分は完了！' : '学習する'}</button>
+      <div class="row"><button class="btn sec" data-act="addcard">＋ カード追加</button>
+      <button class="btn sec" data-act="go" data-v="import" data-deck="${d.id}">AI・CSV</button></div>
+    </div>
+    <div class="panel">
+      <input type="text" id="search" placeholder="カードを検索（${c.total}枚）" value="${esc(S.search)}">
+      ${list.slice(0,300).map(x=>`<div class="cardrow" data-act="edit" data-id="${x.id}">
+        <div class="q">${x.front_image?'🖼 ':''}${x.front_audio?'🔊 ':''}${esc(x.front)||'（画像・音声）'}</div><div class="d">${due(x)}</div></div>`).join('')}
+      ${list.length>300?`<p class="muted">他 ${list.length-300} 枚（検索で絞り込めます）</p>`:''}
+      ${!list.length?`<div class="empty">カードがありません</div>`:''}
+    </div>
+    <div class="panel">
+      <label class="f" style="margin-top:0">デッキ名</label><input type="text" id="dname" value="${esc(d.name)}">
+      <div class="row">
+        <div><label class="f">1日の新規カード数</label><input type="number" id="dnew" min="0" max="9999" value="${d.new_per_day??20}"></div>
+        <div><label class="f">目標定着率（%）</label><input type="number" id="dret" min="70" max="97" value="${Math.round((d.retention??0.9)*100)}"></div>
+      </div>
+      <p class="muted">定着率を上げると覚えている割合は上がりますが、毎日の復習数も増えます。迷ったら90%。</p>
+      <div class="stack"><button class="btn sec" data-act="savedeck">設定を保存</button>
+      <button class="btn sec" data-act="export">CSVで書き出す（バックアップ）</button>
+      <button class="btn danger" data-act="deldeck">デッキを削除</button></div>
+    </div>`;
+  },
+
+  study: () => {
+    const d = S.decks[S.deckId];
+    if (!S.cur){
+      const cards = deckCards(S.deckId).filter(c=>c.fsrs.state===1||c.fsrs.state===3).sort((a,b)=>Date.parse(a.due)-Date.parse(b.due));
+      const later = cards[0] && Date.parse(cards[0].due) < dayEnd().getTime() ? `あと ${fmtIvl(Date.parse(cards[0].due)-Date.now())} で再学習のカードがあります。` : '';
+      return `${header(d?.name||'','backdeck')}<div class="panel empty">🎉 今日の分は完了です。<br>${later}</div>
+      ${S.undo?`<button class="btn sec" data-act="undo">直前の回答を取り消す</button>`:''}`;
+    }
+    const c = deckCounts(d); const st = S.cur.fsrs.state;
+    const cur = st===0?'new': st===2?'review':'learn';
+    let buttons = '';
+    if (S.shown){
+      const prev = getF(d).repeat(toFsrs(S.cur), new Date());
+      const lab = { [Rating.Again]:'もう一度', [Rating.Hard]:'難しい', [Rating.Good]:'正解', [Rating.Easy]:'簡単' };
+      buttons = `<div class="answers">${[1,2,3,4].map(r=>`<button class="a${r}" data-act="ans" data-r="${r}">${lab[r]}<small>${fmtIvl(prev[r].card.due-Date.now())}</small></button>`).join('')}</div>`;
+    } else buttons = `<button class="btn" style="margin-top:14px" data-act="show">答えを見る</button>`;
+    return `${header(d.name,'backdeck')}
+    <div class="studyinfo">
+      <span class="c-new ${cur==='new'?'cur':''}">${c.new}</span><span class="c-learn ${cur==='learn'?'cur':''}">${c.learn}</span><span class="c-review ${cur==='review'?'cur':''}">${c.review}</span>
+    </div>
+    <div class="study">${cardFace(S.cur, S.shown)}${buttons}
+      <div class="row" style="margin-top:10px">
+        ${S.undo?`<button class="btn sec" data-act="undo">↶ 取り消し</button>`:''}
+        <button class="btn sec" data-act="edit" data-id="${S.cur.id}" data-from="study">編集</button>
+      </div>
+      <div class="kbd">Space：答え／正解　1〜4：評価　Z：取り消し</div>
+    </div>`;
+  },
+
+  edit: () => {
+    const e = S.editDraft;
+    const decks = Object.values(S.decks).filter(d=>!d.deleted);
+    const media = (side) => {
+      const img = e[side+'_image'], au = e[side+'_audio'], rf = side+'_audio';
+      return `<div class="media-row">
+        ${img?`<img data-media="${esc(img)}" alt=""><button class="chip" data-act="rmmedia" data-f="${side}_image">画像を外す</button>`
+             :`<label class="chip">🖼 画像<input type="file" accept="image/*" data-up="${side}_image" hidden></label>`}
+        ${au?`<button class="chip" data-act="play" data-path="${esc(au)}">▶︎ 再生</button><button class="chip" data-act="rmmedia" data-f="${rf}">音声を外す</button>`
+            :`<label class="chip">🔊 音声ファイル<input type="file" accept="audio/*" data-up="${rf}" hidden></label>
+              <button class="chip ${recorder&&S.recField===rf?'rec':''}" data-act="rec" data-f="${rf}">${recorder&&S.recField===rf?'■ 停止':'🎙 録音'}</button>`}
+      </div>`;
+    };
+    return `${header(S.editId?'カードを編集':'カードを追加', 'backedit')}
+    <div class="panel">
+      <label class="f" style="margin-top:0">デッキ</label>
+      <select id="edeck">${decks.map(d=>`<option value="${d.id}" ${d.id===e.deck_id?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
+      <label class="f">表（問題）</label><textarea id="efront">${esc(e.front)}</textarea>${media('front')}
+      <label class="f">裏（答え）</label><textarea id="eback">${esc(e.back)}</textarea>${media('back')}
+      <label class="f">タグ（任意・スペース区切り）</label><input type="text" id="etags" value="${esc(e.tags)}">
+      <div class="stack" style="margin-top:16px">
+        ${S.editId ? `<button class="btn" data-act="savecard">保存</button>
+          <button class="btn sec" data-act="resetcard">学習状況をリセット（新規に戻す）</button>
+          <button class="btn danger" data-act="delcard">カードを削除</button>`
+        : `<button class="btn" data-act="savecard" data-next="1">保存して次へ</button>
+           <button class="btn sec" data-act="savecard">保存して閉じる</button>`}
+      </div>
+    </div>`;
+  },
+
+  import: () => {
+    const decks = Object.values(S.decks).filter(d=>!d.deleted);
+    const rows = parseCSV(S.csvText);
+    return `${header('AI・CSVで追加','home')}
+    <div class="tabs"><button class="${S.importTab==='ai'?'on':''}" data-act="tab" data-t="ai">① AIに作らせる</button>
+      <button class="${S.importTab==='csv'?'on':''}" data-act="tab" data-t="csv">② CSVを取り込む</button></div>
+    ${S.importTab==='ai' ? `<div class="panel">
+      <p class="muted" style="margin-top:0">教科書やノートの内容を貼ると、AI（ClaudeやChatGPT）に渡す指示文を作ります。AIの返事（CSV）を②に貼れば取り込めます。</p>
+      <label class="f">まとめたい内容</label><textarea id="aitext" style="min-height:140px" placeholder="例：英単語リスト、歴史の授業ノート…">${esc(S.aiText)}</textarea>
+      <label class="f">作るカードの枚数</label><input type="number" id="aicount" min="1" max="200" value="${S.aiCount}">
+      <label class="f">AIへの指示文</label><pre class="prompt" id="promptbox">${esc(aiPrompt())}</pre>
+      <div class="stack"><button class="btn" data-act="copyprompt">指示文をコピー</button>
+      <div class="row"><button class="btn sec" data-act="openai" data-u="https://claude.ai/new">Claudeを開く</button>
+      <button class="btn sec" data-act="openai" data-u="https://chatgpt.com/">ChatGPTを開く</button></div>
+      <button class="btn sec" data-act="tab" data-t="csv">AIの返事を貼りに行く →</button></div>
+    </div>` : `<div class="panel">
+      <p class="muted" style="margin-top:0">1行に1枚。「表,裏,タグ」の順（タグは省略可）。Excel・スプレッドシートからのコピー（タブ区切り）もOK。</p>
+      <label class="f">取り込み先のデッキ</label>
+      <select id="impdeck">${decks.map(d=>`<option value="${d.id}" ${d.id===S.importDeck?'selected':''}>${esc(d.name)}</option>`).join('')}
+        <option value="__new" ${!decks.length||S.importDeck==='__new'?'selected':''}>＋ 新しいデッキを作る</option></select>
+      <div id="newdeckwrap" ${(!decks.length||S.importDeck==='__new')?'':'hidden'}><label class="f">新しいデッキ名</label><input type="text" id="impname" placeholder="例：英単語 ターゲット1900"></div>
+      <label class="f">CSV（AIの返事をそのまま貼ってOK）</label>
+      <textarea id="csvtext" style="min-height:160px" placeholder='"表","裏","タグ"&#10;"apple","りんご","英単語"'>${esc(S.csvText)}</textarea>
+      <div class="media-row"><label class="chip">📄 ファイルから読み込む<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" id="csvfile" hidden></label></div>
+      <p class="muted" id="csvcount">${rows.length ? `${rows.length}枚を認識しました。1枚目：「${esc(rows[0][0]).slice(0,40)}」→「${esc(rows[0][1]).slice(0,40)}」` : 'まだ認識できたカードはありません'}</p>
+      <button class="btn" data-act="doimport">取り込む</button>
+    </div>`}`;
+  },
+
+  settings: () => `${header('設定','home')}
+    <div class="panel stack">
+      <div class="muted">ログイン中：${esc(S.user?.email||'')}</div>
+      <button class="btn sec" data-act="sync">今すぐ同期</button>
+      <button class="btn sec" data-act="fullsync">全データを取り直す</button>
+      <button class="btn danger" data-act="signout">ログアウト</button>
+    </div>
+    <div class="panel muted">
+      <b>使い方のコツ</b><br>
+      ・新規カードは1日20枚くらいまでがおすすめ。増やしすぎると復習がたまって続かなくなります。<br>
+      ・答えを見て、思い出せなかったら「もう一度」。正直に押すほどスケジュールが正確になります。<br>
+      ・1日の区切りは朝4時です。<br>
+      ・オフラインでも復習でき、つながった時に自動で同期します（画像・音声の追加と表示はオンライン時のみ）。
+    </div>`
+};
+
+function render(){
+  $('#app').innerHTML = views[S.view]();
+  updateSyncBadge();
+  hydrateMedia();
+  if (S.view==='study' && S.shown && S.cur?.back_audio) {/* 自動再生はしない（iOSの制限対策） */}
+}
+
+// ====== 操作 ======
+function go(v){ S.view=v; S.msg=null; S.err=null; render(); window.scrollTo(0,0); }
+function openEdit(id, deckId, from){
+  S.editFrom = from || S.view;
+  S.editId = id || null;
+  S.editDraft = id ? structuredClone(S.cards[id]) : { id:uuid(), deck_id: deckId, front:'', back:'', tags:'',
+    front_image:null, back_image:null, front_audio:null, back_audio:null };
+  go('edit');
+}
+function readEditor(){
+  const e = S.editDraft; if (!e || !$('#efront')) return;
+  e.front = $('#efront').value; e.back = $('#eback').value; e.tags = $('#etags').value; e.deck_id = $('#edeck').value;
+}
+function saveCard(next){
+  readEditor();
+  const e = S.editDraft;
+  if (!e.front.trim() && !e.front_image && !e.front_audio){ toast('表を入力してください'); return; }
+  if (!S.decks[e.deck_id]){ toast('デッキを選んでください'); return; }
+  const row = S.editId ? { ...S.cards[S.editId], ...e }
+    : { ...e, fsrs:newFsrs(), due:new Date().toISOString(), first_reviewed_at:null, deleted:false, created_at:new Date().toISOString() };
+  row.due = row.fsrs.due;
+  upsertLocal('srs_cards', row);
+  flush().then(updateSyncBadge);
+  if (S.cur && S.cur.id===row.id) S.cur = S.cards[row.id];
+  toast('保存しました');
+  if (next){ openEdit(null, e.deck_id, S.editFrom); setTimeout(()=>$('#efront')?.focus(),50); }
+  else backFromEdit();
+}
+function backFromEdit(){
+  const dk = S.editDraft?.deck_id; S.editDraft = null;
+  if (S.editFrom==='study'){ S.view='study'; render(); }
+  else { S.deckId = S.deckId || dk; go('deck'); }
+}
+function createDeck(name){
+  const d = { id:uuid(), name:name.trim(), new_per_day:20, retention:0.9, deleted:false, created_at:new Date().toISOString() };
+  upsertLocal('srs_decks', d); flush().then(updateSyncBadge); return d;
+}
+
+document.addEventListener('click', async (ev) => {
+  const a = ev.target.closest('[data-act]'); if (!a) return;
+  const act = a.dataset.act;
+  try{
+  switch(act){
+    case 'go': if (a.dataset.deck) S.importDeck = a.dataset.deck; go(a.dataset.v); break;
+    case 'home': go('home'); break;
+    case 'sync': sync(false); break;
+    case 'fullsync': S.lastSync = { srs_decks:null, srs_cards:null }; S.decks={}; S.cards={}; await sync(false); go('home'); break;
+    case 'google': {
+      S.err=null;
+      const { error } = await sb.auth.signInWithOAuth({ provider:'google', options:{ redirectTo: location.origin+location.pathname } });
+      if (error){ S.err = error.message; render(); }
+      break; }
+    case 'signin': case 'signup': {
+      const email = $('#em').value.trim(), password = $('#pw').value;
+      if (!email || password.length<6){ S.err='メールアドレスと6文字以上のパスワードを入れてください'; render(); break; }
+      S.err=null; S.msg=null;
+      const r = act==='signin' ? await sb.auth.signInWithPassword({ email, password })
+        : await sb.auth.signUp({ email, password, options:{ emailRedirectTo: location.origin+location.pathname } });
+      if (r.error) S.err = r.error.message.includes('Invalid login') ? 'メールアドレスかパスワードが違います' : r.error.message;
+      else if (act==='signup' && !r.data.session) S.msg = '確認メールを送りました。メール内のリンクを開いてから、ここでログインしてください。';
+      render(); break; }
+    case 'signout': await sb.auth.signOut(); break;
+    case 'newdeck': { const n = prompt('デッキ名'); if (n && n.trim()){ const d=createDeck(n); S.deckId=d.id; S.search=''; go('deck'); } break; }
+    case 'opendeck': S.deckId = a.dataset.id; S.search=''; go('deck'); break;
+    case 'backdeck': go('deck'); break;
+    case 'study': S.undo=null; S.view='study'; nextCard(); break;
+    case 'show': S.shown = true; render(); const an=$('#ans'); if (an && an.getBoundingClientRect().top > innerHeight*0.6) an.scrollIntoView({behavior:'smooth'}); break;
+    case 'ans': answer(Number(a.dataset.r)); break;
+    case 'undo': undo(); break;
+    case 'play': ev.preventDefault(); playAudio(a.dataset.path); break;
+    case 'addcard': openEdit(null, S.deckId, 'deck'); break;
+    case 'edit': openEdit(a.dataset.id, null, a.dataset.from || 'deck'); break;
+    case 'backedit': backFromEdit(); break;
+    case 'savecard': saveCard(!!a.dataset.next); break;
+    case 'delcard': if (confirm('このカードを削除しますか？（元に戻せません）')){
+        const c = S.cards[S.editId]; c.deleted = true; upsertLocal('srs_cards', c); delete S.cards[c.id];
+        const paths = ['front_image','back_image','front_audio','back_audio'].map(k=>c[k]).filter(Boolean);
+        if (paths.length && navigator.onLine) sb.storage.from(BUCKET).remove(paths);
+        flush().then(updateSyncBadge);
+        if (S.cur?.id===c.id){ S.editDraft=null; S.view='study'; nextCard(); } else backFromEdit();
+        toast('削除しました'); }
+      break;
+    case 'resetcard': if (confirm('このカードを未学習（新規）に戻しますか？')){
+        const c = S.cards[S.editId]; c.fsrs = newFsrs(); c.due = c.fsrs.due; c.first_reviewed_at = null;
+        upsertLocal('srs_cards', c); flush().then(updateSyncBadge); S.editDraft = structuredClone(c); toast('リセットしました'); }
+      break;
+    case 'rmmedia': readEditor(); S.editDraft[a.dataset.f] = null; render(); break;
+    case 'rec': readEditor(); S.recField = a.dataset.f; toggleRecord(a.dataset.f); break;
+    case 'savedeck': {
+      const d = S.decks[S.deckId];
+      d.name = $('#dname').value.trim() || d.name;
+      d.new_per_day = Math.max(0, Math.min(9999, parseInt($('#dnew').value)||0));
+      d.retention = Math.max(70, Math.min(97, parseInt($('#dret').value)||90))/100;
+      upsertLocal('srs_decks', d); flush().then(updateSyncBadge); toast('保存しました'); render(); break; }
+    case 'deldeck': {
+      const d = S.decks[S.deckId];
+      if (confirm(`デッキ「${d.name}」と中のカード${deckCards(d.id).length}枚を削除しますか？（元に戻せません）`)){
+        for (const c of deckCards(d.id)){ c.deleted = true; upsertLocal('srs_cards', c); delete S.cards[c.id]; }
+        d.deleted = true; upsertLocal('srs_decks', d); delete S.decks[d.id];
+        flush().then(updateSyncBadge); go('home'); toast('削除しました');
+      } break; }
+    case 'export': {
+      const d = S.decks[S.deckId];
+      const csv = '\uFEFF' + toCSV([['表','裏','タグ'], ...deckCards(d.id).map(c=>[c.front,c.back,c.tags])]);
+      const url = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+      const l = document.createElement('a'); l.href=url; l.download=`${d.name}.csv`; l.click();
+      setTimeout(()=>URL.revokeObjectURL(url), 5000); break; }
+    case 'tab': S.importTab = a.dataset.t; render(); break;
+    case 'copyprompt': await navigator.clipboard.writeText(aiPrompt()); toast('コピーしました。AIに貼り付けてください'); break;
+    case 'openai': window.open(a.dataset.u, '_blank'); break;
+    case 'doimport': {
+      const rows = parseCSV($('#csvtext').value);
+      if (!rows.length){ toast('取り込めるカードがありません'); break; }
+      let deckId = $('#impdeck').value;
+      if (deckId==='__new'){
+        const name = ($('#impname')?.value||'').trim();
+        if (!name){ toast('新しいデッキ名を入れてください'); break; }
+        deckId = createDeck(name).id;
+      }
+      const base = Date.now();
+      rows.forEach((r,i) => {
+        const now = new Date(base+i).toISOString();
+        upsertLocal('srs_cards', { id:uuid(), deck_id:deckId, front:r[0]||'', back:r[1]||'', tags:r[2]||'',
+          front_image:null, back_image:null, front_audio:null, back_audio:null,
+          fsrs:newFsrs(), due:now, first_reviewed_at:null, deleted:false, created_at:now });
+      });
+      S.csvText=''; S.aiText='';
+      toast(`${rows.length}枚を追加しました`);
+      flush().then(updateSyncBadge);
+      S.deckId = deckId; S.search=''; go('deck'); break; }
+  }
+  }catch(e){ console.error(e); toast(e.message||'エラーが発生しました'); }
+});
+
+function applySearch(t){ S.search = t.value; const pos=t.selectionStart; render(); const s=$('#search'); s.focus(); s.setSelectionRange(pos,pos); }
+// 日本語入力（変換中）は描き直さない。確定したら反映
+document.addEventListener('compositionend', (ev) => { if (ev.target.id==='search') applySearch(ev.target); });
+document.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (t.id==='search'){ if (!ev.isComposing) applySearch(t); return; }
+  if (t.id==='aitext'){ S.aiText = t.value; $('#promptbox').textContent = aiPrompt(); }
+  if (t.id==='aicount'){ S.aiCount = t.value; $('#promptbox').textContent = aiPrompt(); }
+  if (t.id==='csvtext'){
+    S.csvText = t.value; const rows = parseCSV(t.value);
+    $('#csvcount').textContent = rows.length ? `${rows.length}枚を認識しました。1枚目：「${rows[0][0].slice(0,40)}」→「${rows[0][1].slice(0,40)}」` : 'まだ認識できたカードはありません';
+  }
+});
+document.addEventListener('change', async (ev) => {
+  const t = ev.target;
+  if (t.id==='impdeck'){ S.importDeck = t.value; $('#newdeckwrap').hidden = t.value!=='__new'; }
+  if (t.id==='csvfile' && t.files[0]){
+    S.csvText = await t.files[0].text(); render();
+  }
+  if (t.dataset.up && t.files[0]){
+    readEditor();
+    const field = t.dataset.up; let blob = t.files[0];
+    toast('アップロード中…');
+    try{
+      if (field.includes('image')) blob = await compressImage(blob);
+      S.editDraft[field] = await uploadMedia(S.editDraft.id, field, blob);
+      toast('追加しました');
+    }catch(e){ toast(e.message||'アップロードできませんでした'); }
+    render();
+  }
+});
+document.addEventListener('keydown', (ev) => {
+  if (S.view!=='study' || ev.target.closest('input,textarea,select')) return;
+  if (ev.key===' ' || ev.key==='Enter'){ ev.preventDefault(); if (!S.shown){ S.shown=true; render(); } else answer(Rating.Good); }
+  else if (S.shown && ['1','2','3','4'].includes(ev.key)) answer(Number(ev.key));
+  else if (ev.key==='z' || ev.key==='Z') undo();
+});
+window.addEventListener('online', () => sync(true));
+window.addEventListener('offline', updateSyncBadge);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState==='visible' && S.user){ sync(true); } });
+
+// ====== 起動 ======
+function resetData(){ S.decks={}; S.cards={}; S.queue=[]; S.lastSync={ srs_decks:null, srs_cards:null }; S.undo=null; S.cur=null; }
+function start(user){
+  if (S.user?.id === user.id) return;
+  resetData();
+  S.user = { id:user.id, email:user.email }; S.err=null; S.msg=null;
+  try{ localStorage.setItem('kioku:lastUser', JSON.stringify(S.user)); }catch(e){}
+  loadLocal();
+  S.view = 'home'; render();
+  sync(true);
+}
+sb.auth.onAuthStateChange((event, session) => {
+  if (session?.user) setTimeout(()=>start(session.user), 0);
+  else if (event==='SIGNED_OUT'){
+    try{ localStorage.removeItem('kioku:lastUser'); }catch(e){}
+    S.user=null; resetData(); S.view='login'; render();
+  }
+});
+let session = null;
+try{ ({ data:{ session } } = await sb.auth.getSession()); }catch(e){}
+if (session?.user) start(session.user);
+else {
+  // オフラインでログイン情報を更新できない時も、前回のデータで復習できるようにする
+  let last = null; try{ last = JSON.parse(localStorage.getItem('kioku:lastUser')||'null'); }catch(e){}
+  if (last && !navigator.onLine) start(last);
+  else if (!S.user){ S.view='login'; render(); }
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
