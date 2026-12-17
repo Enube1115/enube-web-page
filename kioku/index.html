@@ -91,6 +91,14 @@ pre.prompt{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px s
   background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:.92}
 .warn{color:var(--learn)!important}
+.listenface{min-height:220px;display:flex;flex-direction:column;justify-content:center}
+.listenface .txt{font-size:26px}
+.listenface .back{color:var(--accent);font-weight:600}
+.listenface.front .back{color:var(--sub)}
+.player{display:flex;justify-content:center;align-items:center;gap:22px;margin:16px 0}
+.pbtn{width:56px;height:56px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:22px;cursor:pointer}
+.pbtn.main{width:76px;height:76px;background:var(--accent);color:#fff;border:none;font-size:30px}
+.pbtn:disabled{opacity:.4}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
 .fchip{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:16px;padding:5px 11px;font-size:13px;cursor:pointer}
 .fchip.on{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -681,6 +689,151 @@ function sayEnglish(text){
   if (w && !(w in pronCache)) lookupPron(text);
 }
 function speakEnglish(text){ if (langOf(text)==='en-US') sayEnglish(text); }
+
+// ====== 聞き流しモード（表→考える時間→裏 を自動で読み続ける。復習の予定は変えない） ======
+const LISTEN_DEFAULT = { target:'today', gap:3, rate:1, twice:true, shuffle:false };
+function listenPrefs(){ try{ return { ...LISTEN_DEFAULT, ...JSON.parse(localStorage.getItem('kioku:listen')||'{}') }; }catch(e){ return { ...LISTEN_DEFAULT }; } }
+function saveListenPrefs(p){ try{ localStorage.setItem('kioku:listen', JSON.stringify(p)); }catch(e){} }
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+let listenEl = null, wakeLock = null;
+function listenCards(deckId, target){
+  let cards = deckCards(deckId).filter(c => !isType(c) && (c.front.trim() || c.back.trim()));
+  if (target==='weak') cards = cards.filter(isWeak);
+  else if (target==='today'){
+    const end = dayEnd().getTime();
+    const due = cards.filter(c => c.fsrs.state!==0 && Date.parse(c.due) < end);
+    const fresh = cards.filter(c => c.fsrs.state===0).sort((a,b)=>(a.created_at||'').localeCompare(b.created_at||'')).slice(0, Math.max(0, deckCounts(S.decks[deckId]).new));
+    cards = [...due.sort((a,b)=>Date.parse(a.due)-Date.parse(b.due)), ...fresh];
+  } else cards.sort((a,b)=>(a.created_at||'').localeCompare(b.created_at||''));
+  return cards.map(c => c.id);
+}
+function sleepL(ms, tok){ return new Promise(r => { const t = setTimeout(r, ms); S.listen.timers.push(t); }).then(()=> tok===S.listen.tok); }
+function speakP(text, rate){
+  return new Promise(res => {
+    if (!('speechSynthesis' in window) || !text) return res();
+    const lang = langOf(text); if (!lang) return res();
+    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+    speechSynthesis.resume();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang; u.rate = (lang==='en-US' ? 0.9 : 1) * rate;
+    const v = pickVoice(lang); if (v) u.voice = v;
+    let done = false;
+    const fin = () => { if (!done){ done = true; clearTimeout(t); res(); } };
+    const t = setTimeout(fin, 2500 + text.length*350/rate);   // 終わりの合図が来ない端末への保険
+    u.onend = fin; u.onerror = fin; ttsKeep = u;
+    speechSynthesis.speak(u);
+  });
+}
+function playP(url, rate){
+  return new Promise(res => {
+    const el = listenEl || (listenEl = new Audio());
+    let done = false;
+    const fin = ok => { if (!done){ done = true; clearTimeout(t); el.onended = el.onerror = null; res(ok); } };
+    const t = setTimeout(() => fin(true), 8000);
+    el.onended = () => fin(true); el.onerror = () => fin(false);
+    el.src = url; el.playbackRate = rate;
+    const pr = el.play(); if (pr && pr.catch) pr.catch(() => fin(false));
+  });
+}
+async function sayP(text, rate){
+  if (!text) return;
+  if (langOf(text)==='en-US'){
+    const w = pronKey(text);
+    if (w && !(w in pronCache)) await Promise.race([lookupPron(text), new Promise(r=>setTimeout(r,1500))]);
+    const p = w ? pronCache[w] : null;
+    if (p?.audio && await playP(p.audio, rate)) return;
+  }
+  await speakP(text, rate);
+}
+function stopSound(){
+  try{ if ('speechSynthesis' in window) speechSynthesis.cancel(); }catch(e){}
+  try{ listenEl?.pause(); }catch(e){}
+}
+async function keepAwake(on){
+  try{
+    if (on && 'wakeLock' in navigator && !wakeLock){ wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener?.('release', ()=>{ wakeLock = null; }); }
+    if (!on && wakeLock){ await wakeLock.release(); wakeLock = null; }
+  }catch(e){ wakeLock = null; }
+}
+function listenDyn(){
+  const L = S.listen, d = S.decks[L.deckId];
+  const n = L.ids.length, finished = L.i >= n && n > 0;
+  const c = S.cards[L.ids[Math.min(L.i, n-1)]];
+  return `<div class="studyinfo"><span>${esc(d?.name||'')}　${n ? Math.min(L.i+1, n) : 0} / ${n}</span></div>
+    ${!n ? `<div class="panel empty">流せるカードがありません。<br>「流すカード」を変えてみてください。</div>` :
+      finished ? `<div class="panel empty">🎧 最後まで流しました（${n}枚）。<br>▶︎で最初からもう一度流せます。</div>` :
+      `<div class="cardface listenface ${L.phase}">
+        <div class="txt">${esc(c?.front||'')}</div>
+        <hr>
+        <div class="txt back">${L.phase==='back' ? esc(c?.back||'') : '…'}</div>
+        ${L.phase==='back' && langOf(c?.back)==='en-US' ? `<div class="ipa" data-ipa="${esc(c.back)}"></div>` : ''}
+      </div>`}
+    <div class="player">
+      <button class="pbtn" data-act="lprev" aria-label="前のカード">⏮</button>
+      <button class="pbtn main" data-act="${L.playing?'lpause':'lplay'}" aria-label="${L.playing?'一時停止':'再生'}" ${n?'':'disabled'}>${L.playing?'⏸':'▶︎'}</button>
+      <button class="pbtn" data-act="lnext" aria-label="次のカード">⏭</button>
+    </div>`;
+}
+function updateListen(){
+  const el = $('#ldyn');
+  if (S.view==='listen' && el){ el.innerHTML = listenDyn(); hydrateIPA(); updateSyncBadge(); }
+}
+function startListen(deckId){
+  const prefs = listenPrefs();
+  let ids = listenCards(deckId, prefs.target);
+  if (!ids.length && prefs.target==='today'){ ids = listenCards(deckId, 'all'); if (ids.length) toast('今日の分がないので、すべてのカードを流します'); }
+  if (prefs.shuffle) ids.sort(() => Math.random()-0.5);
+  S.listen = { ids, i:0, phase:'front', playing:false, tok:0, timers:[], prefs, deckId };
+  S.view = 'listen'; render(); window.scrollTo(0,0);
+}
+function playListen(){
+  const L = S.listen; if (!L || !L.ids.length) return;
+  // iPhoneで音を出すには最初の再生をタップの中で行う必要があるので、無音を1回鳴らしておく
+  if (!listenEl){ listenEl = new Audio(); }
+  try{ listenEl.src = SILENT_WAV; const pr = listenEl.play(); pr?.catch?.(()=>{}); }catch(e){}
+  if ('speechSynthesis' in window){ const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
+  if (L.i >= L.ids.length) L.i = 0;
+  L.playing = true; L.tok++; keepAwake(true);
+  updateListen(); listenLoop(L.tok);
+}
+function pauseListen(){
+  const L = S.listen; if (!L) return;
+  L.playing = false; L.tok++; L.timers.forEach(clearTimeout); L.timers = [];
+  stopSound(); keepAwake(false);
+  if (S.view==='listen') updateListen();
+}
+function skipListen(d){
+  const L = S.listen; if (!L) return;
+  const was = L.playing; pauseListen();
+  L.i = Math.max(0, Math.min(L.ids.length-1, L.i + d)); L.phase = 'front';
+  if (was) playListen(); else updateListen();
+}
+async function listenLoop(tok){
+  const L = S.listen;
+  while (L.playing && tok===L.tok && L.i < L.ids.length){
+    const c = S.cards[L.ids[L.i]];
+    if (!c){ L.i++; continue; }
+    const r = L.prefs.rate;
+    // 次のカードの発音を先に調べておく
+    const nx = S.cards[L.ids[L.i+1]]; if (nx){ lookupPron(nx.front); lookupPron(nx.back); }
+    if ('mediaSession' in navigator){ try{ navigator.mediaSession.metadata = new MediaMetadata({ title: c.front, artist: c.back, album: 'Kioku 聞き流し' }); }catch(e){} }
+    L.phase = 'front'; updateListen();
+    await sayP(c.front, r); if (tok!==L.tok) return;
+    if (!await sleepL(L.prefs.gap*1000, tok)) return;
+    L.phase = 'back'; updateListen();
+    await sayP(c.back, r); if (tok!==L.tok) return;
+    if (L.prefs.twice && langOf(c.back)==='en-US'){
+      if (!await sleepL(700, tok)) return;
+      await sayP(c.back, r); if (tok!==L.tok) return;
+    }
+    if (!await sleepL(1500, tok)) return;
+    L.i++;
+  }
+  if (tok===L.tok && L.i >= L.ids.length){
+    L.playing = false; L.i = L.ids.length; keepAwake(false);
+    if (S.view==='listen') updateListen();
+  }
+}
 // 次に出るカードの発音を先に調べておく
 async function prefetchPron(deckId){
   const list = deckCards(deckId).sort((a,b)=>Date.parse(a.due)-Date.parse(b.due)).slice(0, 40);
@@ -894,6 +1047,7 @@ const views = {
       <div style="display:flex;justify-content:center">${countsHtml(c)}</div>
       <button class="btn" data-act="study" ${todo===0?'disabled':''}>${todo===0 ? (all.length ? '今日の分は完了！' : 'まずカードを追加しましょう') : '学習する'}</button>
       ${weakN ? `<button class="btn sec warn" data-act="practice">⚠ 苦手カード ${weakN}枚を練習</button>` : ''}
+      ${all.length ? `<button class="btn sec" data-act="listen">🎧 聞き流す（表→裏を自動で読み上げ）</button>` : ''}
       ${all.length ? `<div class="linkrow" style="justify-content:center;margin-top:2px"><button class="linkbtn" data-act="stats" data-deck="${d.id}">📊 習得度と記録を見る</button></div>` : ''}
     </div>
     <div class="panel">
@@ -1129,6 +1283,23 @@ const views = {
     ${tips.length ? `<div class="panel tips">${tips.map(t=>`<div>💡 ${esc(t)}</div>`).join('')}</div>` : ''}`;
   },
 
+  listen: () => {
+    const L = S.listen, p = L.prefs;
+    const opt = (id, cur, list) => `<select id="${id}">${list.map(([v,l])=>`<option value="${v}" ${String(cur)===String(v)?'selected':''}>${l}</option>`).join('')}</select>`;
+    return `${header('🎧 聞き流し', 'stoplisten')}
+    <div id="ldyn">${listenDyn()}</div>
+    <div class="panel">
+      <label class="f" style="margin-top:0">流すカード</label>${opt('ltarget', p.target, [['today','今日の分（復習＋新規）'],['all','デッキのすべて'],['weak','苦手カードだけ']])}
+      <div class="row">
+        <div><label class="f">考える時間</label>${opt('lgap', p.gap, [[0,'なし'],[2,'2秒'],[3,'3秒'],[5,'5秒'],[8,'8秒']])}</div>
+        <div><label class="f">速さ</label>${opt('lrate', p.rate, [[0.8,'ゆっくり'],[1,'ふつう'],[1.2,'速め']])}</div>
+      </div>
+      <label class="check"><input type="checkbox" id="ltwice" ${p.twice?'checked':''}> 英語は2回読む</label>
+      <label class="check"><input type="checkbox" id="lshuffle" ${p.shuffle?'checked':''}> 順番をシャッフル</label>
+      <p class="muted" style="margin:4px 0 0">聞き流しは復習の記録・予定には影響しません。iPhoneは画面を消すと止まるので、画面をつけたまま使ってください（使っている間は画面が自動で消えないようにしています）。</p>
+    </div>`;
+  },
+
   settings: () => `${header('設定','home')}
     <div class="panel stack">
       <div class="muted">ログイン中：${esc(S.user?.email||'')}</div>
@@ -1242,6 +1413,12 @@ document.addEventListener('click', async (ev) => {
     case 'quickadd': quickAdd(); break;
     case 'opendeck': S.deckId = a.dataset.id; S.search=''; S.filter='all'; go('deck'); break;
     case 'backdeck': S.mode='normal'; go('deck'); break;
+    case 'listen': startListen(S.deckId); break;
+    case 'stoplisten': pauseListen(); S.listen = null; go('deck'); break;
+    case 'lplay': playListen(); break;
+    case 'lpause': pauseListen(); break;
+    case 'lprev': skipListen(-1); break;
+    case 'lnext': skipListen(1); break;
     case 'study': S.mode='normal'; S.undo=null; S.view='study'; nextCard(); prefetchPron(S.deckId); break;
     case 'practice': {
       const ids = deckCards(S.deckId).filter(isWeak).sort(()=>Math.random()-0.5).map(c=>c.id);
@@ -1357,6 +1534,16 @@ document.addEventListener('change', async (ev) => {
   if (t.id==='aidir'){ S.aiDir = t.value; $('#promptbox').textContent = aiPrompt(); }
   if (t.id==='imprev') S.impRev = t.checked;
   if (t.id==='imptype') S.impType = t.checked;
+  if (['ltarget','lgap','lrate','ltwice','lshuffle'].includes(t.id) && S.listen){
+    const p = S.listen.prefs;
+    if (t.id==='ltarget') p.target = t.value;
+    if (t.id==='lgap') p.gap = Number(t.value);
+    if (t.id==='lrate') p.rate = Number(t.value);
+    if (t.id==='ltwice') p.twice = t.checked;
+    if (t.id==='lshuffle') p.shuffle = t.checked;
+    saveListenPrefs(p);
+    if (t.id==='ltarget' || t.id==='lshuffle'){ pauseListen(); startListen(S.listen.deckId); }
+  }
   if (t.id==='autospeak'){ try{ localStorage.setItem('kioku:autospeak', t.value); }catch(e){} toast('保存しました'); }
   if (t.id==='impdeck'){ S.importDeck = t.value; $('#newdeckwrap').hidden = t.value!=='__new'; }
   if (t.id==='csvfile' && t.files[0]){
@@ -1383,6 +1570,12 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.target.id==='dname' || ev.target.id==='dnew' || ev.target.id==='dret'){ ev.preventDefault(); $('[data-act=savedeck]')?.click(); }
 });
 document.addEventListener('keydown', (ev) => {
+  if (S.view==='listen' && !ev.target.closest('input,select,textarea')){
+    if (ev.key===' '){ ev.preventDefault(); S.listen.playing ? pauseListen() : playListen(); }
+    else if (ev.key==='ArrowRight') skipListen(1);
+    else if (ev.key==='ArrowLeft') skipListen(-1);
+    return;
+  }
   if (S.view!=='study' || ev.target.closest('input,textarea,select')) return;
   if (ev.key===' ' || ev.key==='Enter'){
     ev.preventDefault();
@@ -1394,7 +1587,11 @@ document.addEventListener('keydown', (ev) => {
 });
 window.addEventListener('online', () => sync(true));
 window.addEventListener('offline', updateSyncBadge);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState==='visible' && S.user){ sync(true); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState==='visible' && S.user){ sync(true); if (S.listen?.playing) keepAwake(true); }
+  // 画面を離れたら聞き流しは一時停止（iPhoneはどのみち止まるため、続きから再開できるようにする）
+  if (document.visibilityState==='hidden' && S.listen?.playing) pauseListen();
+});
 
 // ====== 起動 ======
 function resetData(){ S.decks={}; S.cards={}; S.queue=[]; S.lastSync={ srs_decks:null, srs_cards:null }; S.undo=null; S.cur=null; }
