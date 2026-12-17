@@ -395,7 +395,7 @@ function showAnswer(){
   if (!S.cur || S.shown) return;
   S.shown = true; render();
   const an = $('#ans'); if (an && an.getBoundingClientRect().top > innerHeight*0.6) an.scrollIntoView({behavior:'smooth'});
-  if (autoSpeak()) speakEnglish(S.cur.back);
+  if (autoSpeak()!=='off') speakAny(S.cur.back);
 }
 function makeReverse(deckId){
   const cards = deckCards(deckId);
@@ -425,7 +425,7 @@ function undo(){
 function nextCard(){
   S.cur = pickNext(S.deckId); S.shown = false; S.shownAt = Date.now();
   render();
-  if (S.cur && autoSpeak()) speakEnglish(S.cur.front);
+  if (S.cur && autoSpeak()==='both') speakAny(S.cur.front);
 }
 
 // ====== 読み上げ（端末の音声合成。無料・オフラインでも動く） ======
@@ -435,7 +435,12 @@ function langOf(s){
   const latin = (t.match(/[a-zA-Z]/g)||[]).length;
   return latin/t.length > 0.6 ? 'en-US' : 'ja-JP';
 }
-function autoSpeak(){ try{ return localStorage.getItem('kioku:autospeak') !== 'off'; }catch(e){ return true; } }
+// 自動読み上げ: both=表も裏も / back=答え(裏)だけ / off=しない
+function autoSpeak(){
+  let v = null; try{ v = localStorage.getItem('kioku:autospeak'); }catch(e){}
+  return v==='off' ? 'off' : v==='back' || v==='on' ? 'back' : 'both';
+}
+function speakAny(text){ if (!text) return; langOf(text)==='en-US' ? sayEnglish(text) : speak(text); }
 // Mac/iPhoneには「Bubbles」「Bad News」のようなおもしろ音声も英語として入っているので、
 // 自然な声を優先し、おもしろ音声は使わない
 const GOOD_EN = ['Samantha','Ava','Allison','Susan','Zoe','Tom','Alex','Evan','Nathan','Google US English','Microsoft Aria','Microsoft Jenny','Microsoft Guy','Daniel','Karen','Moira'];
@@ -664,7 +669,8 @@ function cardFace(c, showBack){
     let h = '';
     if (c[pre+'_image']) h += `<div><img data-media="${esc(c[pre+'_image'])}" alt=""></div>`;
     if (c[pre]) h += `<div class="txt">${esc(c[pre])}</div>`
-      + (langOf(c[pre])==='en-US' ? `<div class="ipa" data-ipa="${esc(c[pre])}"></div><button class="audio-btn" data-act="speak" data-side="${pre}">🔈 発音</button>` : '');
+      + (langOf(c[pre])==='en-US' ? `<div class="ipa" data-ipa="${esc(c[pre])}"></div><button class="audio-btn" data-act="speak" data-side="${pre}">🔈 発音</button>`
+         : langOf(c[pre]) ? `<button class="audio-btn" data-act="speak" data-side="${pre}">🔈 読む</button>` : '');
     if (c[pre+'_audio']) h += `<button class="audio-btn" data-act="play" data-path="${esc(c[pre+'_audio'])}">▶︎ 音声</button>`;
     return h;
   };
@@ -843,7 +849,12 @@ const views = {
   settings: () => `${header('設定','home')}
     <div class="panel stack">
       <div class="muted">ログイン中：${esc(S.user?.email||'')}</div>
-      <label class="check"><input type="checkbox" id="autospeak" ${autoSpeak()?'checked':''}> 英語を自動で読み上げる</label>
+      <label class="f" style="margin-top:0">自動読み上げ</label>
+      <select id="autospeak">
+        <option value="both" ${autoSpeak()==='both'?'selected':''}>表も裏も読み上げる</option>
+        <option value="back" ${autoSpeak()==='back'?'selected':''}>答え（裏）だけ読み上げる</option>
+        <option value="off" ${autoSpeak()==='off'?'selected':''}>読み上げない</option>
+      </select>
       <button class="btn sec" data-act="sync">今すぐ同期</button>
       <button class="btn sec" data-act="fullsync">全データを取り直す</button>
       <button class="btn danger" data-act="signout">ログアウト</button>
@@ -1021,7 +1032,7 @@ document.addEventListener('change', async (ev) => {
   const t = ev.target;
   if (t.id==='aidir'){ S.aiDir = t.value; $('#promptbox').textContent = aiPrompt(); }
   if (t.id==='imprev') S.impRev = t.checked;
-  if (t.id==='autospeak'){ try{ localStorage.setItem('kioku:autospeak', t.checked?'on':'off'); }catch(e){} toast(t.checked?'自動読み上げON':'自動読み上げOFF'); }
+  if (t.id==='autospeak'){ try{ localStorage.setItem('kioku:autospeak', t.value); }catch(e){} toast('保存しました'); }
   if (t.id==='impdeck'){ S.importDeck = t.value; $('#newdeckwrap').hidden = t.value!=='__new'; }
   if (t.id==='csvfile' && t.files[0]){
     S.csvText = await t.files[0].text(); render();
