@@ -464,10 +464,28 @@ function speak(text){
   speechSynthesis.speak(u);
 }
 
-// ====== 本物の発音音声（Free Dictionary API：無料・登録不要） ======
+// ====== 本物の発音音声（Wikimedia Commonsの録音）と発音記号（Free Dictionary API） ======
+// どちらも無料・登録不要。音声が見つからない単語は端末の読み上げを使う
+const PRON_KEY = 'kioku:pron3';
 let pronCache = {};
-try{ pronCache = JSON.parse(localStorage.getItem('kioku:pron')||'{}'); }catch(e){}
-function savePron(){ try{ localStorage.setItem('kioku:pron', JSON.stringify(pronCache)); }catch(e){} }
+try{ pronCache = JSON.parse(localStorage.getItem(PRON_KEY)||'{}'); localStorage.removeItem('kioku:pron'); }catch(e){}
+function savePron(){ try{ localStorage.setItem(PRON_KEY, JSON.stringify(pronCache)); }catch(e){} }
+async function fetchJSON(url, ms=4000){
+  const ctl = new AbortController(); const tm = setTimeout(()=>ctl.abort(), ms);
+  try{ const r = await fetch(url, { signal: ctl.signal }); return { status: r.status, json: r.ok ? await r.json() : null }; }
+  finally{ clearTimeout(tm); }
+}
+async function commonsAudio(w){
+  if (/\s/.test(w)) return null;   // 録音があるのは基本的に1語だけ
+  const title = 'File:En-us-' + w + '.ogg';
+  const { json } = await fetchJSON('https://commons.wikimedia.org/w/api.php?action=query&prop=videoinfo&viprop=url|derivatives&format=json&origin=*&titles=' + encodeURIComponent(title));
+  const page = json && Object.values(json.query?.pages || {})[0];
+  const vi = page && !('missing' in page) ? page.videoinfo?.[0] : null;
+  if (!vi) return null;
+  const mp3 = (vi.derivatives||[]).find(d => /mpeg|mp3/.test(d.type||'') || /\.mp3$/.test(d.src||''))?.src;
+  if (mp3) return mp3;
+  return new Audio().canPlayType('audio/ogg; codecs="vorbis"') ? vi.url : null;
+}
 function pronKey(text){
   const w = String(text||'').trim().toLowerCase().replace(/[.!?]+$/,'');
   return /^[a-z][a-z'\- ]{0,40}$/.test(w) && w.split(/\s+/).length <= 3 ? w : null;
@@ -480,18 +498,16 @@ function lookupPron(text){
   if (!navigator.onLine) return Promise.resolve(null);
   return pronPending[w] ||= (async () => {
     try{
-      const ctl = new AbortController(); const tm = setTimeout(()=>ctl.abort(), 4000);
-      const res = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w), { signal: ctl.signal });
-      clearTimeout(tm);
-      if (res.status === 404){ pronCache[w] = null; savePron(); return null; }
-      if (!res.ok) return null;
-      const j = await res.json();
-      const ph = j.flatMap(e => e.phonetics || []);
+      const [d, audio] = await Promise.all([
+        fetchJSON('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w)).catch(()=>({status:0})),
+        commonsAudio(w).catch(()=>undefined)
+      ]);
+      if (d.status === 0 && audio === undefined) return null;   // 通信エラーは記録しない（あとで再挑戦）
+      const ph = (d.json||[]).flatMap(e => e.phonetics || []);
       const ipas = ph.map(p=>p.text).filter(t => t && !/^\/?-/.test(t));
       const ipa = ipas.find(t => /ˈ/.test(t)) || ipas[0] || null;
-      const audios = ph.map(p=>p.audio).filter(Boolean);
-      const audio = audios.find(a=>/-us\.mp3$/.test(a)) || audios.find(a=>/-uk\.mp3$/.test(a)) || audios[0] || null;
-      pronCache[w] = (ipa||audio) ? { ipa, audio } : null; savePron();
+      pronCache[w] = { ipa, audio: audio || null };
+      savePron();
       return pronCache[w];
     }catch(e){ return null; }
     finally{ delete pronPending[w]; }
@@ -504,9 +520,13 @@ function sayEnglish(text){
   if (p?.audio){
     try{
       if (pronAudio) pronAudio.pause();
-      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      if ('speechSynthesis' in window && speechSynthesis.speaking) speechSynthesis.cancel();
       pronAudio = new Audio(p.audio);
-      pronAudio.play().catch(() => speak(text));
+      pronAudio.play().catch((e) => {
+        // 再生できない音声は次から使わない（その場で読み上げに切り替えるとブラウザに止められるため、もう一度押してもらう）
+        if (e?.name !== 'NotAllowedError'){ p.audio = null; savePron(); toast('もう一度🔈を押すと読み上げます'); }
+        else toast('🔈を押すと発音します');
+      });
       return;
     }catch(e){}
   }
