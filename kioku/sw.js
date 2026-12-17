@@ -1,5 +1,5 @@
 // Kioku service worker: アプリ本体をキャッシュしてオフラインでも起動できるようにする
-const CACHE = 'kioku-v3';
+const CACHE = 'kioku-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

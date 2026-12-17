@@ -90,6 +90,7 @@ pre.prompt{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px s
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);
   background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:.92}
+.ipa{color:var(--sub);font-size:16px;margin-top:2px;font-family:"Lucida Sans Unicode","Arial Unicode MS",sans-serif}
 .statline{display:flex;justify-content:center;gap:18px;margin:-4px 0 12px;color:var(--sub);font-size:14px}
 .statline b{color:var(--text);font-size:17px}
 label.check{display:flex;align-items:center;gap:8px;font-size:15px;margin:12px 0;cursor:pointer}
@@ -450,16 +451,85 @@ function pickVoice(lang){
   };
   return same.sort((a,b) => score(a)-score(b))[0] || null;
 }
+let ttsKeep = null;   // Chromeで読み上げが途中で消える不具合の対策（参照を保持）
 function speak(text){
   if (!('speechSynthesis' in window) || !text) return;
   const lang = langOf(text); if (!lang) return;
-  speechSynthesis.cancel();
+  if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+  speechSynthesis.resume();   // Chromeで止まったままになるのを防ぐ
   const u = new SpeechSynthesisUtterance(text);
   u.lang = lang; u.rate = lang==='en-US' ? 0.9 : 1;
   const v = pickVoice(lang); if (v) u.voice = v;
+  ttsKeep = u;
   speechSynthesis.speak(u);
 }
-function speakEnglish(text){ if (langOf(text)==='en-US') speak(text); }
+
+// ====== 本物の発音音声（Free Dictionary API：無料・登録不要） ======
+let pronCache = {};
+try{ pronCache = JSON.parse(localStorage.getItem('kioku:pron')||'{}'); }catch(e){}
+function savePron(){ try{ localStorage.setItem('kioku:pron', JSON.stringify(pronCache)); }catch(e){} }
+function pronKey(text){
+  const w = String(text||'').trim().toLowerCase().replace(/[.!?]+$/,'');
+  return /^[a-z][a-z'\- ]{0,40}$/.test(w) && w.split(/\s+/).length <= 3 ? w : null;
+}
+const pronPending = {};
+function lookupPron(text){
+  const w = pronKey(text);
+  if (!w) return Promise.resolve(null);
+  if (w in pronCache) return Promise.resolve(pronCache[w]);
+  if (!navigator.onLine) return Promise.resolve(null);
+  return pronPending[w] ||= (async () => {
+    try{
+      const ctl = new AbortController(); const tm = setTimeout(()=>ctl.abort(), 4000);
+      const res = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w), { signal: ctl.signal });
+      clearTimeout(tm);
+      if (res.status === 404){ pronCache[w] = null; savePron(); return null; }
+      if (!res.ok) return null;
+      const j = await res.json();
+      const ph = j.flatMap(e => e.phonetics || []);
+      const ipas = ph.map(p=>p.text).filter(t => t && !/^\/?-/.test(t));
+      const ipa = ipas.find(t => /ˈ/.test(t)) || ipas[0] || null;
+      const audios = ph.map(p=>p.audio).filter(Boolean);
+      const audio = audios.find(a=>/-us\.mp3$/.test(a)) || audios.find(a=>/-uk\.mp3$/.test(a)) || audios[0] || null;
+      pronCache[w] = (ipa||audio) ? { ipa, audio } : null; savePron();
+      return pronCache[w];
+    }catch(e){ return null; }
+    finally{ delete pronPending[w]; }
+  })();
+}
+let pronAudio = null;
+// タップした直後に鳴らす必要がある（iPhoneの制限）ので、調べ済みなら本物の音声、まだなら読み上げで即再生
+function sayEnglish(text){
+  const w = pronKey(text); const p = w ? pronCache[w] : null;
+  if (p?.audio){
+    try{
+      if (pronAudio) pronAudio.pause();
+      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      pronAudio = new Audio(p.audio);
+      pronAudio.play().catch(() => speak(text));
+      return;
+    }catch(e){}
+  }
+  speak(text);
+  if (w && !(w in pronCache)) lookupPron(text);
+}
+function speakEnglish(text){ if (langOf(text)==='en-US') sayEnglish(text); }
+// 次に出るカードの発音を先に調べておく
+async function prefetchPron(deckId){
+  const list = deckCards(deckId).sort((a,b)=>Date.parse(a.due)-Date.parse(b.due)).slice(0, 40);
+  for (const c of list) for (const t of [c.front, c.back]) {
+    const w = pronKey(t);
+    if (w && !(w in pronCache)) await lookupPron(t);
+  }
+}
+function hydrateIPA(){
+  for (const el of document.querySelectorAll('[data-ipa]')){
+    const t = el.dataset.ipa;
+    const show = p => { if (p?.ipa && el.isConnected) el.textContent = p.ipa; };
+    const w = pronKey(t);
+    if (w && w in pronCache) show(pronCache[w]); else lookupPron(t).then(show);
+  }
+}
 if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => {};
 
 // ====== 学習記録（今日の枚数・連続日数） ======
@@ -574,7 +644,7 @@ function cardFace(c, showBack){
     let h = '';
     if (c[pre+'_image']) h += `<div><img data-media="${esc(c[pre+'_image'])}" alt=""></div>`;
     if (c[pre]) h += `<div class="txt">${esc(c[pre])}</div>`
-      + (langOf(c[pre])==='en-US' && 'speechSynthesis' in window ? `<button class="audio-btn" data-act="speak" data-side="${pre}">🔈 発音</button>` : '');
+      + (langOf(c[pre])==='en-US' ? `<div class="ipa" data-ipa="${esc(c[pre])}"></div><button class="audio-btn" data-act="speak" data-side="${pre}">🔈 発音</button>` : '');
     if (c[pre+'_audio']) h += `<button class="audio-btn" data-act="play" data-path="${esc(c[pre+'_audio'])}">▶︎ 音声</button>`;
     return h;
   };
@@ -771,6 +841,7 @@ function render(){
   $('#app').innerHTML = views[S.view]();
   updateSyncBadge();
   hydrateMedia();
+  hydrateIPA();
   if (S.view==='study' && S.shown && S.cur?.back_audio) {/* 自動再生はしない（iOSの制限対策） */}
 }
 
@@ -839,9 +910,9 @@ document.addEventListener('click', async (ev) => {
     case 'newdeck': { const n = prompt('デッキ名'); if (n && n.trim()){ const d=createDeck(n); S.deckId=d.id; S.search=''; go('deck'); } break; }
     case 'opendeck': S.deckId = a.dataset.id; S.search=''; go('deck'); break;
     case 'backdeck': go('deck'); break;
-    case 'study': S.undo=null; S.view='study'; nextCard(); break;
+    case 'study': S.undo=null; S.view='study'; nextCard(); prefetchPron(S.deckId); break;
     case 'show': showAnswer(); break;
-    case 'speak': if (S.cur) speak(S.cur[a.dataset.side]); break;
+    case 'speak': if (S.cur){ const tx = S.cur[a.dataset.side]; langOf(tx)==='en-US' ? sayEnglish(tx) : speak(tx); } break;
     case 'aimode': S.aiMode = a.dataset.m; render(); break;
     case 'reverse': makeReverse(S.deckId); break;
     case 'ans': answer(Number(a.dataset.r)); break;
