@@ -90,6 +90,17 @@ pre.prompt{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px s
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);
   background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:.92}
+.deck .sub{font-size:12px;color:var(--sub);font-weight:400;margin-top:2px}
+.morebtn{background:none;border:none;color:var(--sub);font-size:22px;line-height:1;padding:4px 2px 10px 8px;cursor:pointer}
+.quickadd{display:grid;grid-template-columns:1fr 1fr auto;gap:8px}
+.quickadd .btn{width:auto;padding:11px 16px}
+@media (max-width:480px){.quickadd{grid-template-columns:1fr 1fr}.quickadd .btn{grid-column:1/-1}}
+.linkrow{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px}
+.linkbtn{background:none;border:none;color:var(--accent);font-size:14px;padding:4px 0;cursor:pointer}
+.cardrow{align-items:center}
+.cardrow .q .a{color:var(--sub);margin-left:10px;font-size:14px}
+.cardrow .chev{color:var(--sub);font-size:18px}
+input[type=search]{width:100%;font-size:16px;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);margin-bottom:4px}
 .ipa{color:var(--sub);font-size:16px;margin-top:2px;font-family:"Lucida Sans Unicode","Arial Unicode MS",sans-serif}
 .statline{display:flex;justify-content:center;gap:18px;margin:-4px 0 12px;color:var(--sub);font-size:14px}
 .statline b{color:var(--text);font-size:17px}
@@ -650,11 +661,12 @@ ${S.aiText.trim() || '（ここに教科書・ノート・単語リストなど�
 }
 
 // ====== 画面 ======
-function header(title, back){
+function header(title, back, extra){
   return `<header class="bar">
     ${back ? `<button class="iconbtn" data-act="${back}">‹ 戻る</button>` : ''}
     <h1>${esc(title)}</h1>
     <button class="sync" id="syncbadge" data-act="sync"></button>
+    ${extra || ''}
     ${!back ? `<button class="iconbtn" data-act="go" data-v="settings" aria-label="設定">⚙︎</button>` : ''}
   </header>
   ${S.err ? `<div class="msg err">${esc(S.err)}</div>` : ''}
@@ -702,7 +714,8 @@ const views = {
     return `${header('Kioku')}
     ${decks.length ? `<div class="statline"><span>今日 <b>${st.today}</b> 枚</span><span>🔥 <b>${st.streak}</b> 日連続</span></div>` : ''}
     ${decks.length ? decks.map(d => `<div class="panel deck" data-act="opendeck" data-id="${d.id}">
-        <div class="name">${esc(d.name)}</div>${countsHtml(deckCounts(d))}</div>`).join('')
+        <div class="name">${esc(d.name)}<div class="sub">${deckCards(d.id).length}枚</div></div>${countsHtml(deckCounts(d))}
+        <button class="morebtn" data-act="deckedit" data-id="${d.id}" aria-label="デッキを編集">⋯</button></div>`).join('')
       : `<div class="panel empty">まだデッキがありません。<br>「＋ デッキ」から作るか、AI/CSVで一括追加できます。</div>`}
     <div class="row" style="margin-top:8px">
       <button class="btn sec" data-act="newdeck">＋ デッキ</button>
@@ -716,37 +729,56 @@ const views = {
   deck: () => {
     const d = S.decks[S.deckId]; if (!d) { S.view='home'; return views.home(); }
     const c = deckCounts(d);
-    const list = deckCards(d.id)
-      .filter(x => !S.search || (x.front+' '+x.back+' '+x.tags).toLowerCase().includes(S.search.toLowerCase()))
+    const all = deckCards(d.id);
+    const q = S.search.toLowerCase();
+    const list = all
+      .filter(x => !q || (x.front+' '+x.back+' '+x.tags).toLowerCase().includes(q))
       .sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||''));
-    const due = x => x.fsrs.state===0 ? '新規' : (Date.parse(x.due)<Date.now() ? '期限' : fmtIvl(Date.parse(x.due)-Date.now())+'後');
-    return `${header(d.name,'home')}
+    const due = x => x.fsrs.state===0 ? '新規' : (Date.parse(x.due)<Date.now() ? '今日' : fmtIvl(Date.parse(x.due)-Date.now())+'後');
+    const todo = c.new+c.learn+c.review;
+    return `${header(d.name,'home', `<button class="iconbtn" data-act="deckedit" data-id="${d.id}">編集</button>`)}
     <div class="panel stack">
       <div style="display:flex;justify-content:center">${countsHtml(c)}</div>
-      <button class="btn" data-act="study" ${c.new+c.learn+c.review===0?'disabled':''}>
-        ${c.new+c.learn+c.review===0 ? '今日の分は完了！' : '学習する'}</button>
-      <div class="row"><button class="btn sec" data-act="addcard">＋ カード追加</button>
-      <button class="btn sec" data-act="go" data-v="import" data-deck="${d.id}">AI・CSV</button></div>
+      <button class="btn" data-act="study" ${todo===0?'disabled':''}>${todo===0 ? (all.length ? '今日の分は完了！' : 'まずカードを追加しましょう') : '学習する'}</button>
     </div>
     <div class="panel">
-      <input type="text" id="search" placeholder="カードを検索（${c.total}枚）" value="${esc(S.search)}">
-      ${list.slice(0,300).map(x=>`<div class="cardrow" data-act="edit" data-id="${x.id}">
-        <div class="q">${x.front_image?'🖼 ':''}${x.front_audio?'🔊 ':''}${esc(x.front)||'（画像・音声）'}</div><div class="d">${due(x)}</div></div>`).join('')}
-      ${list.length>300?`<p class="muted">他 ${list.length-300} 枚（検索で絞り込めます）</p>`:''}
-      ${!list.length?`<div class="empty">カードがありません</div>`:''}
-    </div>
-    <div class="panel">
-      <label class="f" style="margin-top:0">デッキ名</label><input type="text" id="dname" value="${esc(d.name)}">
-      <div class="row">
-        <div><label class="f">1日の新規カード数</label><input type="number" id="dnew" min="0" max="9999" value="${d.new_per_day??20}"></div>
-        <div><label class="f">目標定着率（%）</label><input type="number" id="dret" min="70" max="97" value="${Math.round((d.retention??0.9)*100)}"></div>
+      <div class="quickadd">
+        <input type="text" id="qfront" placeholder="表（例：実は）" autocomplete="off" enterkeyhint="next">
+        <input type="text" id="qback" placeholder="裏（例：actually）" autocomplete="off" autocapitalize="off" enterkeyhint="done">
+        <button class="btn" data-act="quickadd">追加</button>
       </div>
-      <p class="muted">定着率を上げると覚えている割合は上がりますが、毎日の復習数も増えます。迷ったら90%。</p>
-      <div class="stack"><button class="btn sec" data-act="savedeck">設定を保存</button>
+      <div class="linkrow">
+        <button class="linkbtn" data-act="addcard">画像・音声つきで追加</button>
+        <button class="linkbtn" data-act="go" data-v="import" data-deck="${d.id}">AI・CSVでまとめて追加</button>
+      </div>
+    </div>
+    <div class="panel">
+      ${all.length ? `<input type="search" id="search" placeholder="🔍 ${all.length}枚から検索" value="${esc(S.search)}">` : ''}
+      ${list.slice(0,300).map(x=>`<div class="cardrow" data-act="edit" data-id="${x.id}">
+        <div class="q">${x.front_image?'🖼 ':''}${x.front_audio?'🔊 ':''}${esc(x.front)||'（画像・音声）'}<span class="a">${esc(x.back)}</span></div><div class="d">${due(x)}</div><div class="chev">›</div></div>`).join('')}
+      ${list.length>300?`<p class="muted">他 ${list.length-300} 枚（検索で絞り込めます）</p>`:''}
+      ${!all.length?`<div class="empty">まだカードがありません。<br>上の欄に表と裏を入れて「追加」を押してください。</div>`: !list.length?`<div class="empty">見つかりません</div>`:''}
+    </div>`;
+  },
+
+  deckedit: () => {
+    const d = S.deckEditId ? S.decks[S.deckEditId] : null;
+    const isNew = !d;
+    return `${header(isNew ? '新しいデッキ' : 'デッキを編集', 'backdeckedit')}
+    <div class="panel">
+      <label class="f" style="margin-top:0">デッキ名</label><input type="text" id="dname" value="${esc(d?.name||'')}" placeholder="例：英検準2級 英単語">
+      <div class="row">
+        <div><label class="f">1日の新規カード数</label><input type="number" id="dnew" min="0" max="9999" inputmode="numeric" value="${d?.new_per_day??20}"></div>
+        <div><label class="f">目標定着率（%）</label><input type="number" id="dret" min="70" max="97" inputmode="numeric" value="${Math.round((d?.retention??0.9)*100)}"></div>
+      </div>
+      <p class="muted">新規カードは1日20枚くらいがおすすめ。定着率を上げると忘れにくくなる代わりに、毎日の復習が増えます（迷ったら90%）。</p>
+      <button class="btn" data-act="savedeck">${isNew ? 'デッキを作る' : '保存'}</button>
+    </div>
+    ${isNew ? '' : `<div class="panel stack">
       <button class="btn sec" data-act="reverse">逆向きカードを作る（裏→表も覚える）</button>
       <button class="btn sec" data-act="export">CSVで書き出す（バックアップ）</button>
-      <button class="btn danger" data-act="deldeck">デッキを削除</button></div>
-    </div>`;
+      <button class="btn danger" data-act="deldeck">デッキを削除</button>
+    </div>`}`;
   },
 
   study: () => {
@@ -909,6 +941,21 @@ function backFromEdit(){
   if (S.editFrom==='study'){ S.view='study'; render(); }
   else { S.deckId = S.deckId || dk; go('deck'); }
 }
+function quickAdd(){
+  const f = $('#qfront'), b = $('#qback');
+  const front = f.value.trim(), back = b.value.trim();
+  if (!front){ f.focus(); return; }
+  if (!back){ b.focus(); return; }
+  const dup = deckCards(S.deckId).find(c => c.front.trim()===front && c.back.trim()===back);
+  if (dup){ toast('同じカードがもうあります'); return; }
+  const now = new Date().toISOString();
+  upsertLocal('srs_cards', { id:uuid(), deck_id:S.deckId, front, back, tags:'',
+    front_image:null, back_image:null, front_audio:null, back_audio:null,
+    fsrs:newFsrs(), due:now, first_reviewed_at:null, deleted:false, created_at:now });
+  flush().then(updateSyncBadge);
+  render(); toast('追加しました');
+  $('#qfront').focus();
+}
 function createDeck(name){
   const d = { id:uuid(), name:name.trim(), new_per_day:20, retention:0.9, deleted:false, created_at:new Date().toISOString() };
   upsertLocal('srs_decks', d); flush().then(updateSyncBadge); return d;
@@ -938,14 +985,17 @@ document.addEventListener('click', async (ev) => {
       else if (act==='signup' && !r.data.session) S.msg = '確認メールを送りました。メール内のリンクを開いてから、ここでログインしてください。';
       render(); break; }
     case 'signout': await sb.auth.signOut(); break;
-    case 'newdeck': { const n = prompt('デッキ名'); if (n && n.trim()){ const d=createDeck(n); S.deckId=d.id; S.search=''; go('deck'); } break; }
+    case 'newdeck': S.deckEditId = null; S.deckEditFrom = S.view; go('deckedit'); $('#dname')?.focus(); break;
+    case 'deckedit': S.deckEditId = a.dataset.id; S.deckEditFrom = S.view; go('deckedit'); break;
+    case 'backdeckedit': go(S.deckEditFrom==='deck' && S.decks[S.deckId] ? 'deck' : 'home'); break;
+    case 'quickadd': quickAdd(); break;
     case 'opendeck': S.deckId = a.dataset.id; S.search=''; go('deck'); break;
     case 'backdeck': go('deck'); break;
     case 'study': S.undo=null; S.view='study'; nextCard(); prefetchPron(S.deckId); break;
     case 'show': showAnswer(); break;
     case 'speak': if (S.cur){ const tx = S.cur[a.dataset.side]; langOf(tx)==='en-US' ? sayEnglish(tx) : speak(tx); } break;
     case 'aimode': S.aiMode = a.dataset.m; render(); break;
-    case 'reverse': makeReverse(S.deckId); break;
+    case 'reverse': makeReverse(S.deckEditId || S.deckId); break;
     case 'ans': answer(Number(a.dataset.r)); break;
     case 'undo': undo(); break;
     case 'play': ev.preventDefault(); playAudio(a.dataset.path); break;
@@ -968,20 +1018,30 @@ document.addEventListener('click', async (ev) => {
     case 'rmmedia': readEditor(); S.editDraft[a.dataset.f] = null; render(); break;
     case 'rec': readEditor(); S.recField = a.dataset.f; toggleRecord(a.dataset.f); break;
     case 'savedeck': {
-      const d = S.decks[S.deckId];
-      d.name = $('#dname').value.trim() || d.name;
-      d.new_per_day = Math.max(0, Math.min(9999, parseInt($('#dnew').value)||0));
-      d.retention = Math.max(70, Math.min(97, parseInt($('#dret').value)||90))/100;
-      upsertLocal('srs_decks', d); flush().then(updateSyncBadge); toast('保存しました'); render(); break; }
+      const name = $('#dname').value.trim();
+      if (!name){ toast('デッキ名を入れてください'); $('#dname').focus(); break; }
+      const nper = Math.max(0, Math.min(9999, parseInt($('#dnew').value)||0));
+      const ret = Math.max(70, Math.min(97, parseInt($('#dret').value)||90))/100;
+      if (!S.deckEditId){
+        const d = createDeck(name); d.new_per_day = nper; d.retention = ret; upsertLocal('srs_decks', d);
+        S.deckId = d.id; S.search=''; flush().then(updateSyncBadge); go('deck'); toast('デッキを作りました');
+        $('#qfront')?.focus();
+      } else {
+        const d = S.decks[S.deckEditId];
+        d.name = name; d.new_per_day = nper; d.retention = ret;
+        upsertLocal('srs_decks', d); flush().then(updateSyncBadge); toast('保存しました');
+        go(S.deckEditFrom==='deck' ? 'deck' : 'home');
+      }
+      break; }
     case 'deldeck': {
-      const d = S.decks[S.deckId];
+      const d = S.decks[S.deckEditId || S.deckId];
       if (confirm(`デッキ「${d.name}」と中のカード${deckCards(d.id).length}枚を削除しますか？（元に戻せません）`)){
         for (const c of deckCards(d.id)){ c.deleted = true; upsertLocal('srs_cards', c); delete S.cards[c.id]; }
         d.deleted = true; upsertLocal('srs_decks', d); delete S.decks[d.id];
         flush().then(updateSyncBadge); go('home'); toast('削除しました');
       } break; }
     case 'export': {
-      const d = S.decks[S.deckId];
+      const d = S.decks[S.deckEditId || S.deckId];
       const csv = '\uFEFF' + toCSV([['表','裏','タグ'], ...deckCards(d.id).map(c=>[c.front,c.back,c.tags])]);
       const url = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
       const l = document.createElement('a'); l.href=url; l.download=`${d.name}.csv`; l.click();
@@ -1048,6 +1108,13 @@ document.addEventListener('change', async (ev) => {
     }catch(e){ toast(e.message||'アップロードできませんでした'); }
     render();
   }
+});
+// クイック追加：表でEnter→裏へ、裏でEnter→追加（日本語の変換確定のEnterは無視）
+document.addEventListener('keydown', (ev) => {
+  if (ev.key!=='Enter' || ev.isComposing || ev.keyCode===229) return;
+  if (ev.target.id==='qfront'){ ev.preventDefault(); $('#qback').focus(); }
+  else if (ev.target.id==='qback'){ ev.preventDefault(); quickAdd(); }
+  else if (ev.target.id==='dname' || ev.target.id==='dnew' || ev.target.id==='dret'){ ev.preventDefault(); $('[data-act=savedeck]')?.click(); }
 });
 document.addEventListener('keydown', (ev) => {
   if (S.view!=='study' || ev.target.closest('input,textarea,select')) return;
