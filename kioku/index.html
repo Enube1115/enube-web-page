@@ -90,6 +90,38 @@ pre.prompt{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px s
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);
   background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:.92}
+.warn{color:var(--learn)!important}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px}
+.fchip{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:16px;padding:5px 11px;font-size:13px;cursor:pointer}
+.fchip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.mdot{width:9px;height:9px;border-radius:50%;flex:none}
+.typebox{display:flex;gap:8px;margin-top:14px}
+.typebox input{flex:1;font-size:20px;padding:12px}
+.typebox .btn{width:auto;white-space:nowrap}
+.typeres{margin-top:12px;padding:12px 14px;border-radius:12px;font-size:16px;line-height:1.7}
+.typeres.ok{background:#dcfce7;color:#166534}
+.typeres.ng{background:#fee2e2;color:#991b1b}
+.typeres .spell{font-size:20px;letter-spacing:.5px;color:#14532d}
+.typeres .miss{background:#fca5a5;color:#7f1d1d;border-radius:3px;padding:0 1px}
+@media (prefers-color-scheme: dark){.typeres.ok{background:#14361f;color:#86efac}.typeres.ng{background:#3b1414;color:#fca5a5}.typeres .spell{color:#bbf7d0}.typeres .miss{background:#7f1d1d;color:#fff}}
+.kindtag{font-size:12px;color:var(--accent);font-weight:700;text-align:center;margin-bottom:6px}
+.answers button.sug{outline:3px solid var(--text);outline-offset:2px}
+.answers.two{grid-template-columns:1fr 1fr}
+button.statline{background:none;border:none;width:100%;cursor:pointer;font-family:inherit;align-items:baseline}
+.statline .more{color:var(--accent);font-size:13px}
+.sh{font-size:15px;margin:0 0 10px}
+.mbar{display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--line)}
+.mbar span{display:block;height:100%}
+.mlegend{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:10px;font-size:12px;color:var(--sub)}
+.mlegend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.mlegend b{display:block;color:var(--text);font-size:17px;margin-top:2px}
+.kpis{display:flex;gap:8px;margin-top:8px}
+.kpi{flex:1;background:var(--bg);border-radius:10px;padding:10px;text-align:center}
+.kpi .kl{font-size:12px;color:var(--sub)} .kpi .kv{font-size:24px;font-weight:700;margin:2px 0}
+.kpi .kv.good{color:var(--review)} .kpi .kv.bad{color:var(--learn)} .kpi .ks{font-size:11px;color:var(--sub)}
+svg.chart{width:100%;height:90px;display:block}
+.svgn{font-size:10px;fill:var(--text);font-weight:700} .svgl{font-size:10px;fill:var(--sub)}
+.tips{font-size:14px;line-height:1.7}
 .deck .sub{font-size:12px;color:var(--sub);font-weight:400;margin-top:2px}
 .morebtn{background:none;border:none;color:var(--sub);font-size:22px;line-height:1;padding:4px 2px 10px 8px;cursor:pointer}
 .quickadd{display:grid;grid-template-columns:1fr 1fr auto;gap:8px}
@@ -121,6 +153,7 @@ const SUPABASE_KEY = 'sb_publishable_JVfGO7BS_IhZnHhLRQZlDw_CdCbwIx6';
 const BUCKET = 'srs-media';
 const DAY_START_HOUR = 4;          // 1日の区切り（Ankiと同じ朝4時）
 const LEARN_AHEAD_MIN = 20;        // 他にカードがない時、20分以内の再学習カードを先に出す
+const LEECH = 4;                   // この回数以上忘れたカードを「苦手」とする
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' }
@@ -354,6 +387,47 @@ async function toggleRecord(field){
 
 // ====== 集計・出題 ======
 function deckCards(id){ return Object.values(S.cards).filter(c => c.deck_id===id && !c.deleted); }
+const isWeak = c => (c.fsrs?.lapses||0) >= LEECH;
+const isType = c => c.kind === 'type';
+// 習得度：未学習 / 学習中 / 覚えた / 定着（復習間隔の目安が3週間以上）
+function mastery(c){
+  const st = c.fsrs.state;
+  if (st===0) return 'new';
+  if (st===1 || st===3) return 'learning';
+  return (c.fsrs.stability||0) >= 21 ? 'mature' : 'young';
+}
+const MASTERY = { new:['未学習','#9aa0b2'], learning:['学習中','#dc2626'], young:['覚えた','#d97706'], mature:['定着','#16a34a'] };
+
+// ====== スペル入力の採点 ======
+function normAns(s){
+  return String(s||'').normalize('NFKC').toLowerCase().replace(/[’‘`]/g,"'")
+    .replace(/[.!?,;:"“”]/g,'').replace(/\s+/g,' ').trim();
+}
+function answerVariants(back){
+  const full = String(back||'');
+  const noParen = full.replace(/[（(][^）)]*[）)]/g,' ');
+  const parts = noParen.split(/[\/／;；,，、・]|\bor\b/);
+  return [...new Set([full, noParen, ...parts].map(normAns).filter(Boolean))];
+}
+function checkTyped(typed, back){
+  const t = normAns(typed);
+  return !!t && answerVariants(back).includes(t);
+}
+// 正しい答えのうち、入力と合っていない文字に印をつける（LCSで比較）
+function diffHtml(typed, correct){
+  const a = normAns(typed), b = String(correct||'');
+  const bl = b.toLowerCase();
+  const n = a.length, m = bl.length;
+  const L = Array.from({length:n+1}, () => new Array(m+1).fill(0));
+  for (let i=n-1;i>=0;i--) for (let j=m-1;j>=0;j--) L[i][j] = a[i]===bl[j] ? L[i+1][j+1]+1 : Math.max(L[i+1][j], L[i][j+1]);
+  let i=0, j=0, out='';
+  while (j<m){
+    if (i<n && a[i]===bl[j]){ out += esc(b[j]); i++; j++; }
+    else if (i<n && L[i+1][j] >= L[i][j+1]) i++;
+    else { out += `<span class="miss">${esc(b[j])}</span>`; j++; }
+  }
+  return out;
+}
 function deckCounts(deck){
   const now = Date.now(), end = dayEnd().getTime(), start = dayStart().getTime();
   let learn=0, review=0, newAvail=0, newToday=0;
@@ -368,6 +442,10 @@ function deckCounts(deck){
   return { new:newCount, learn, review, total: deckCards(deck.id).length };
 }
 function pickNext(deckId){
+  if (S.mode==='practice'){
+    while (S.practice.queue.length && !S.cards[S.practice.queue[0]]) S.practice.queue.shift();
+    return S.cards[S.practice.queue[0]] || null;
+  }
   const deck = S.decks[deckId]; const cards = deckCards(deckId);
   const now = Date.now(), end = dayEnd().getTime();
   const byDue = (a,b) => Date.parse(a.due)-Date.parse(b.due);
@@ -384,7 +462,14 @@ function pickNext(deckId){
 }
 function answer(rating){
   const row = S.cur; if (!row || !S.shown) return;
+  if (S.mode==='practice'){
+    // 苦手練習：復習の予定（FSRS）は変えない。忘れたら最後に回し、覚えていたら外す
+    const q = S.practice.queue; q.shift();
+    if (rating===Rating.Again) q.push(row.id); else S.practice.done++;
+    S.undo = null; nextCard(); return;
+  }
   const deck = S.decks[row.deck_id]; const f = getF(deck);
+  const wasWeak = isWeak(row);
   const prev = structuredClone(row);
   const now = new Date();
   const { card, log } = f.next(toFsrs(row), now, rating);
@@ -399,17 +484,62 @@ function answer(rating){
     duration_ms: Math.min(600000, Date.now()-S.shownAt), reviewed_at: now.toISOString() } });
   S.undo = { prev, logId, t: now.getTime() };
   bumpStat(now.getTime(), 1);
+  S.logsLoaded = false;
+  if (!wasWeak && isWeak(row)) setTimeout(()=>toast('⚠ 苦手カードに入りました。覚え方（例文・画像）を足すと効きます'), 400);
   flush().then(updateSyncBadge);
   nextCard();
 }
+function checkAnswer(){
+  if (!S.cur || S.shown) return;
+  S.typed = $('#typein')?.value || '';
+  S.typeOk = checkTyped(S.typed, S.cur.back);
+  showAnswer();
+}
+function suggestedRating(){ return isType(S.cur||{}) && S.typeOk===false ? Rating.Again : Rating.Good; }
 function showAnswer(){
   if (!S.cur || S.shown) return;
   S.shown = true; render();
   const an = $('#ans'); if (an && an.getBoundingClientRect().top > innerHeight*0.6) an.scrollIntoView({behavior:'smooth'});
   if (autoSpeak()!=='off') speakAny(S.cur.back);
 }
+function typingPairs(cards){
+  const out = [];
+  for (const c of cards){
+    if (isType(c) || !c.front.trim() || !c.back.trim()) continue;
+    const lf = langOf(c.front), lb = langOf(c.back);
+    if (lb==='en-US' && lf!=='en-US') out.push([c.front, c.back, c.tags]);
+    else if (lf==='en-US' && lb!=='en-US') out.push([c.back, c.front, c.tags]);
+  }
+  return out;
+}
+function createTypingCards(deckId, cards){
+  const have = new Set(deckCards(deckId).filter(isType).map(c => c.front.trim()+'\u0000'+c.back.trim()));
+  const seen = new Set();
+  const todo = typingPairs(cards).filter(([f,b]) => { const k=f.trim()+'\u0000'+b.trim(); if (have.has(k)||seen.has(k)) return false; seen.add(k); return true; });
+  const base = Date.now() + 1000;
+  todo.forEach(([f,b,tags],i) => {
+    const now = new Date(base+i).toISOString();
+    upsertLocal('srs_cards', { id:uuid(), deck_id:deckId, kind:'type', front:f, back:b, tags:((tags||'').replace(/\s*逆\s*/g,' ')+' スペル').trim(),
+      front_image:null, back_image:null, front_audio:null, back_audio:null,
+      fsrs:newFsrs(), due:now, first_reviewed_at:null, deleted:false, created_at:now });
+  });
+  return todo.length;
+}
+function makeTyping(deckId){
+  const n = typingPairs(deckCards(deckId)).length;
+  if (!n){ toast('日本語と英語のペアのカードがありません'); return; }
+  const pend = createTypingCardsCount(deckId);
+  if (!pend){ toast('スペル入力カードはもう全部あります'); return; }
+  if (!confirm(`日本語を見て英語をタイプする「スペル入力カード」を${pend}枚作りますか？\n（意味のカードとは別に記録されるので、復習の予定は狂いません）`)) return;
+  const k = createTypingCards(deckId, deckCards(deckId));
+  flush().then(updateSyncBadge); render(); toast(`${k}枚を追加しました`);
+}
+function createTypingCardsCount(deckId){
+  const have = new Set(deckCards(deckId).filter(isType).map(c => c.front.trim()+'\u0000'+c.back.trim()));
+  return new Set(typingPairs(deckCards(deckId)).map(([f,b])=>f.trim()+'\u0000'+b.trim()).filter(k=>!have.has(k))).size;
+}
 function makeReverse(deckId){
-  const cards = deckCards(deckId);
+  const cards = deckCards(deckId).filter(c => !isType(c));
   const have = new Set(cards.map(c => c.front.trim()+'\u0000'+c.back.trim()));
   const todo = cards.filter(c => c.front.trim() && c.back.trim() && !have.has(c.back.trim()+'\u0000'+c.front.trim()));
   if (!todo.length){ toast('逆向きカードはもう全部あります'); return; }
@@ -434,8 +564,9 @@ function undo(){
   flush().then(updateSyncBadge); render(); toast('元に戻しました');
 }
 function nextCard(){
-  S.cur = pickNext(S.deckId); S.shown = false; S.shownAt = Date.now();
+  S.cur = pickNext(S.deckId); S.shown = false; S.shownAt = Date.now(); S.typed = ''; S.typeOk = null;
   render();
+  if (S.cur && isType(S.cur) && !S.shown) $('#typein')?.focus();
   if (S.cur && autoSpeak()==='both') speakAny(S.cur.front);
 }
 
@@ -587,6 +718,25 @@ async function loadStats(){
     if (S.view==='home') render();
   }catch(e){ console.warn(e); }
 }
+async function loadLogs(){
+  if (S.logsLoading || !S.user) return;
+  S.logsLoading = true;
+  try{
+    const since = new Date(Date.now() - 90*86400000).toISOString();
+    const out = []; let from = 0;
+    if (navigator.onLine) for(;;){
+      const { data, error } = await sb.from('srs_review_logs').select('id,card_id,rating,state,reviewed_at,duration_ms')
+        .gte('reviewed_at', since).order('reviewed_at',{ascending:true}).range(from, from+999);
+      if (error) throw error;
+      out.push(...data);
+      if (data.length < 1000) break; from += 1000;
+    }
+    const have = new Set(out.map(l=>l.id));
+    for (const o of S.queue) if (o.table==='srs_review_logs' && o.row && !have.has(o.row.id)) out.push(o.row);
+    S.logs = out; S.logsLoaded = true;
+  }catch(e){ console.warn(e); S.logs = S.logs || []; S.logsLoaded = true; }
+  finally{ S.logsLoading = false; if (S.view==='stats') render(); }
+}
 function bumpStat(t, d){
   const k = dayKey(t); S.logDays = S.logDays || {};
   S.logDays[k] = Math.max(0, (S.logDays[k]||0) + d);
@@ -712,7 +862,7 @@ const views = {
     const decks = Object.values(S.decks).filter(d=>!d.deleted).sort((a,b)=>a.name.localeCompare(b.name,'ja'));
     const st = stats();
     return `${header('Kioku')}
-    ${decks.length ? `<div class="statline"><span>今日 <b>${st.today}</b> 枚</span><span>🔥 <b>${st.streak}</b> 日連続</span></div>` : ''}
+    ${decks.length ? `<button class="statline" data-act="stats" data-deck="all"><span>今日 <b>${st.today}</b> 枚</span><span>🔥 <b>${st.streak}</b> 日連続</span><span class="more">📊 記録 ›</span></button>` : ''}
     ${decks.length ? decks.map(d => `<div class="panel deck" data-act="opendeck" data-id="${d.id}">
         <div class="name">${esc(d.name)}<div class="sub">${deckCards(d.id).length}枚</div></div>${countsHtml(deckCounts(d))}
         <button class="morebtn" data-act="deckedit" data-id="${d.id}" aria-label="デッキを編集">⋯</button></div>`).join('')
@@ -731,7 +881,10 @@ const views = {
     const c = deckCounts(d);
     const all = deckCards(d.id);
     const q = S.search.toLowerCase();
+    const weakN = all.filter(isWeak).length, typeN = all.filter(isType).length;
+    const flt = S.filter || 'all';
     const list = all
+      .filter(x => flt==='all' || (flt==='weak' && isWeak(x)) || (flt==='type' && isType(x)))
       .filter(x => !q || (x.front+' '+x.back+' '+x.tags).toLowerCase().includes(q))
       .sort((a,b)=>(b.created_at||'').localeCompare(a.created_at||''));
     const due = x => x.fsrs.state===0 ? '新規' : (Date.parse(x.due)<Date.now() ? '今日' : fmtIvl(Date.parse(x.due)-Date.now())+'後');
@@ -740,6 +893,8 @@ const views = {
     <div class="panel stack">
       <div style="display:flex;justify-content:center">${countsHtml(c)}</div>
       <button class="btn" data-act="study" ${todo===0?'disabled':''}>${todo===0 ? (all.length ? '今日の分は完了！' : 'まずカードを追加しましょう') : '学習する'}</button>
+      ${weakN ? `<button class="btn sec warn" data-act="practice">⚠ 苦手カード ${weakN}枚を練習</button>` : ''}
+      ${all.length ? `<div class="linkrow" style="justify-content:center;margin-top:2px"><button class="linkbtn" data-act="stats" data-deck="${d.id}">📊 習得度と記録を見る</button></div>` : ''}
     </div>
     <div class="panel">
       <div class="quickadd">
@@ -753,9 +908,15 @@ const views = {
       </div>
     </div>
     <div class="panel">
-      ${all.length ? `<input type="search" id="search" placeholder="🔍 ${all.length}枚から検索" value="${esc(S.search)}">` : ''}
+      ${all.length ? `<input type="search" id="search" placeholder="🔍 ${all.length}枚から検索" value="${esc(S.search)}">
+        <div class="chips">
+          <button class="fchip ${flt==='all'?'on':''}" data-act="filter" data-f="all">すべて ${all.length}</button>
+          ${weakN||flt==='weak' ? `<button class="fchip ${flt==='weak'?'on':''}" data-act="filter" data-f="weak">⚠ 苦手 ${weakN}</button>` : ''}
+          ${typeN||flt==='type' ? `<button class="fchip ${flt==='type'?'on':''}" data-act="filter" data-f="type">⌨ スペル ${typeN}</button>` : ''}
+        </div>` : ''}
       ${list.slice(0,300).map(x=>`<div class="cardrow" data-act="edit" data-id="${x.id}">
-        <div class="q">${x.front_image?'🖼 ':''}${x.front_audio?'🔊 ':''}${esc(x.front)||'（画像・音声）'}<span class="a">${esc(x.back)}</span></div><div class="d">${due(x)}</div><div class="chev">›</div></div>`).join('')}
+        <span class="mdot" style="background:${MASTERY[mastery(x)][1]}" title="${MASTERY[mastery(x)][0]}"></span>
+        <div class="q">${isWeak(x)?'⚠ ':''}${isType(x)?'⌨ ':''}${x.front_image?'🖼 ':''}${x.front_audio?'🔊 ':''}${esc(x.front)||'（画像・音声）'}<span class="a">${esc(x.back)}</span></div><div class="d">${due(x)}</div><div class="chev">›</div></div>`).join('')}
       ${list.length>300?`<p class="muted">他 ${list.length-300} 枚（検索で絞り込めます）</p>`:''}
       ${!all.length?`<div class="empty">まだカードがありません。<br>上の欄に表と裏を入れて「追加」を押してください。</div>`: !list.length?`<div class="empty">見つかりません</div>`:''}
     </div>`;
@@ -775,6 +936,7 @@ const views = {
       <button class="btn" data-act="savedeck">${isNew ? 'デッキを作る' : '保存'}</button>
     </div>
     ${isNew ? '' : `<div class="panel stack">
+      <button class="btn sec" data-act="typing">⌨ スペル入力カードを作る（日本語→英語をタイプ）</button>
       <button class="btn sec" data-act="reverse">逆向きカードを作る（裏→表も覚える）</button>
       <button class="btn sec" data-act="export">CSVで書き出す（バックアップ）</button>
       <button class="btn danger" data-act="deldeck">デッキを削除</button>
@@ -783,30 +945,54 @@ const views = {
 
   study: () => {
     const d = S.decks[S.deckId];
+    const practice = S.mode==='practice';
     if (!S.cur){
+      if (practice) return `${header('苦手カードの練習','backdeck')}<div class="panel empty">💪 練習完了！ ${S.practice.done}枚を確認しました。<br><span class="muted">練習は復習の予定には影響しません。</span></div>
+        <button class="btn sec" data-act="backdeck">デッキに戻る</button>`;
       const cards = deckCards(S.deckId).filter(c=>c.fsrs.state===1||c.fsrs.state===3).sort((a,b)=>Date.parse(a.due)-Date.parse(b.due));
       const later = cards[0] && Date.parse(cards[0].due) < dayEnd().getTime() ? `あと ${fmtIvl(Date.parse(cards[0].due)-Date.now())} で再学習のカードがあります。` : '';
+      const weak = deckCards(S.deckId).filter(isWeak).length;
       return `${header(d?.name||'','backdeck')}<div class="panel empty">🎉 今日の分は完了です。<br>${later}</div>
-      ${S.undo?`<button class="btn sec" data-act="undo">直前の回答を取り消す</button>`:''}`;
+      ${S.undo?`<button class="btn sec" data-act="undo">直前の回答を取り消す</button>`:''}
+      ${weak?`<button class="btn sec" style="margin-top:10px" data-act="practice">⚠ 苦手カード${weak}枚を練習する</button>`:''}`;
     }
-    const c = deckCounts(d); const st = S.cur.fsrs.state;
-    const cur = st===0?'new': st===2?'review':'learn';
-    let buttons = '';
+    const typing = isType(S.cur);
+    const sug = suggestedRating();
+    let top = '', buttons = '';
+    if (practice){
+      top = `<div class="studyinfo"><span class="c-learn">⚠ 苦手の練習　残り ${S.practice.queue.length} 枚</span></div>`;
+    } else {
+      const c = deckCounts(d); const st = S.cur.fsrs.state;
+      const cur = st===0?'new': st===2?'review':'learn';
+      top = `<div class="studyinfo">
+        <span class="c-new ${cur==='new'?'cur':''}">${c.new}</span><span class="c-learn ${cur==='learn'?'cur':''}">${c.learn}</span><span class="c-review ${cur==='review'?'cur':''}">${c.review}</span>
+      </div>`;
+    }
     if (S.shown){
-      const prev = getF(d).repeat(toFsrs(S.cur), new Date());
-      const lab = { [Rating.Again]:'もう一度', [Rating.Hard]:'難しい', [Rating.Good]:'正解', [Rating.Easy]:'簡単' };
-      buttons = `<div class="answers">${[1,2,3,4].map(r=>`<button class="a${r}" data-act="ans" data-r="${r}">${lab[r]}<small>${fmtIvl(prev[r].card.due-Date.now())}</small></button>`).join('')}</div>`;
+      const result = typing ? (S.typeOk
+          ? `<div class="typeres ok">⭕ 正解！ <b>${esc(S.typed)}</b></div>`
+          : `<div class="typeres ng">❌ あなたの答え：<b>${esc(S.typed)||'（空欄）'}</b><br>正しいつづり：<b class="spell">${diffHtml(S.typed, S.cur.back)}</b></div>`) : '';
+      if (practice){
+        buttons = result + `<div class="answers two"><button class="a1" data-act="ans" data-r="1">まだ覚えてない<small>あとでもう一度</small></button><button class="a3 ${sug===3?'sug':''}" data-act="ans" data-r="3">覚えた<small>練習から外す</small></button></div>`;
+      } else {
+        const prev = getF(d).repeat(toFsrs(S.cur), new Date());
+        const lab = { [Rating.Again]:'もう一度', [Rating.Hard]:'難しい', [Rating.Good]:'正解', [Rating.Easy]:'簡単' };
+        buttons = result + `<div class="answers">${[1,2,3,4].map(r=>`<button class="a${r} ${typing&&r===sug?'sug':''}" data-act="ans" data-r="${r}">${lab[r]}<small>${fmtIvl(prev[r].card.due-Date.now())}</small></button>`).join('')}</div>
+          ${typing && !S.typeOk ? `<p class="muted" style="text-align:center;margin:6px 0 0">打ち間違いだけなら「難しい」でOK</p>` : ''}`;
+      }
+    } else if (typing){
+      buttons = `<div class="typebox"><input type="text" id="typein" placeholder="英語でつづりを入力" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+        <button class="btn" data-act="check">答え合わせ</button></div>
+        <button class="linkbtn" style="display:block;margin:8px auto 0" data-act="check">わからない（答えを見る）</button>`;
     } else buttons = `<button class="btn" style="margin-top:14px" data-act="show">答えを見る</button>`;
-    return `${header(d.name,'backdeck')}
-    <div class="studyinfo">
-      <span class="c-new ${cur==='new'?'cur':''}">${c.new}</span><span class="c-learn ${cur==='learn'?'cur':''}">${c.learn}</span><span class="c-review ${cur==='review'?'cur':''}">${c.review}</span>
-    </div>
-    <div class="study">${cardFace(S.cur, S.shown)}${buttons}
+    return `${header(practice ? '苦手カードの練習' : d.name,'backdeck')}
+    ${top}
+    <div class="study">${typing ? `<div class="kindtag">⌨ スペル入力</div>` : ''}${cardFace(S.cur, S.shown)}${buttons}
       <div class="row" style="margin-top:10px">
         ${S.undo?`<button class="btn sec" data-act="undo">↶ 取り消し</button>`:''}
         <button class="btn sec" data-act="edit" data-id="${S.cur.id}" data-from="study">編集</button>
       </div>
-      <div class="kbd">Space：答え／正解　1〜4：評価　Z：取り消し</div>
+      <div class="kbd">${typing&&!S.shown ? 'Enter：答え合わせ' : 'Space/Enter：答え／おすすめの評価　1〜4：評価　Z：取り消し'}</div>
     </div>`;
   },
 
@@ -829,6 +1015,8 @@ const views = {
       <select id="edeck">${decks.map(d=>`<option value="${d.id}" ${d.id===e.deck_id?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
       <label class="f">表（問題）</label><textarea id="efront">${esc(e.front)}</textarea>${media('front')}
       <label class="f">裏（答え）</label><textarea id="eback">${esc(e.back)}</textarea>${media('back')}
+      <label class="f">答え方</label>
+      <select id="ekind"><option value="basic" ${!isType(e)?'selected':''}>見て思い出す（答えを見る）</option><option value="type" ${isType(e)?'selected':''}>⌨ スペル入力（裏をタイプして採点）</option></select>
       <label class="f">タグ（任意・スペース区切り）</label><input type="text" id="etags" value="${esc(e.tags)}">
       <div class="stack" style="margin-top:16px">
         ${S.editId ? `<button class="btn" data-act="savecard">保存</button>
@@ -874,8 +1062,71 @@ const views = {
       <div class="media-row"><label class="chip">📄 ファイルから読み込む<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" id="csvfile" hidden></label></div>
       <p class="muted" id="csvcount">${rows.length ? `${rows.length}枚を認識しました。1枚目：「${esc(rows[0][0]).slice(0,40)}」→「${esc(rows[0][1]).slice(0,40)}」` : 'まだ認識できたカードはありません'}</p>
       <label class="check"><input type="checkbox" id="imprev" ${S.impRev?'checked':''}> 逆向き（裏→表）のカードも作る</label>
+      <label class="check"><input type="checkbox" id="imptype" ${S.impType?'checked':''}> ⌨ スペル入力カードも作る（日本語と英語のペアのみ）</label>
       <button class="btn" data-act="doimport">取り込む</button>
     </div>`}`;
+  },
+
+  stats: () => {
+    const isAll = S.statsDeck==='all' || !S.decks[S.statsDeck];
+    const cards = isAll ? Object.values(S.cards).filter(c => !c.deleted && S.decks[c.deck_id]) : deckCards(S.statsDeck);
+    const title = isAll ? '学習の記録' : '記録：' + S.decks[S.statsDeck].name;
+    const back = isAll ? 'home' : 'backdeck';
+    if (!S.logsLoaded){ loadLogs(); }
+    // 習得度
+    const m = { new:0, learning:0, young:0, mature:0 }; cards.forEach(c => m[mastery(c)]++);
+    const tot = cards.length || 1;
+    const mbar = `<div class="mbar">${Object.keys(m).map(k => m[k] ? `<span style="width:${m[k]/tot*100}%;background:${MASTERY[k][1]}"></span>` : '').join('')}</div>
+      <div class="mlegend">${Object.keys(m).map(k => `<div><i style="background:${MASTERY[k][1]}"></i>${MASTERY[k][0]}<b>${m[k]}</b></div>`).join('')}</div>`;
+    // 回答記録
+    const ids = new Set(cards.map(c => c.id));
+    const logs = (S.logs||[]).filter(l => ids.has(l.card_id));
+    const since30 = Date.now() - 30*86400000;
+    const l30 = logs.filter(l => Date.parse(l.reviewed_at) >= since30);
+    const ret = (fn) => { const r = l30.filter(l => l.state===2 && fn(S.cards[l.card_id])); return { n:r.length, ok:r.filter(l => l.rating>1).length }; };
+    const rm = ret(c => c && !isType(c)), rs = ret(c => c && isType(c));
+    const decksIn = isAll ? Object.values(S.decks).filter(d=>!d.deleted) : [S.decks[S.statsDeck]];
+    const target = Math.round(decksIn.reduce((a,d)=>a+(d.retention??0.9),0)/(decksIn.length||1)*100);
+    const retBox = (label, r) => {
+      if (!r.n) return `<div class="kpi"><div class="kl">${label}</div><div class="kv muted">—</div><div class="ks">まだ復習の記録なし</div></div>`;
+      const pct = Math.round(r.ok/r.n*100);
+      const cls = r.n < 20 ? '' : pct < target-5 ? 'bad' : 'good';
+      return `<div class="kpi"><div class="kl">${label}</div><div class="kv ${cls}">${pct}%</div><div class="ks">${r.ok}/${r.n}回 ・ 目標${target}%</div></div>`;
+    };
+    // 毎日の枚数（30日）
+    const days = []; for (let i=29;i>=0;i--){ const t = Date.now()-i*86400000; days.push({ k:dayKey(t), d:new Date(t - DAY_START_HOUR*3600000), n:0 }); }
+    const di = Object.fromEntries(days.map((x,i)=>[x.k,i]));
+    for (const l of logs){ const i = di[dayKey(Date.parse(l.reviewed_at))]; if (i!==undefined) days[i].n++; }
+    const mx = Math.max(5, ...days.map(x=>x.n));
+    const bars = days.map((x,i)=>{ const h = x.n/mx*70; return `<rect x="${i*10+1}" y="${78-h}" width="8" height="${Math.max(h, x.n?1.5:0)}" rx="1.5" fill="var(--accent)"><title>${x.d.getMonth()+1}/${x.d.getDate()} ${x.n}枚</title></rect>`; }).join('');
+    const total30 = l30.length, activeDays = days.filter(x=>x.n).length;
+    const avgSec = l30.length ? (l30.reduce((a,l)=>a+(l.duration_ms||0),0)/l30.length/1000) : 0;
+    // 今後7日の予定
+    const ds = dayStart().getTime();
+    const fc = new Array(7).fill(0);
+    for (const c of cards){ if (c.fsrs.state===0) continue; const i = Math.max(0, Math.floor((Date.parse(c.due)-ds)/86400000)); if (i<7) fc[i]++; }
+    const fmx = Math.max(5, ...fc);
+    const wd = ['日','月','火','水','木','金','土'];
+    const fbars = fc.map((n,i)=>{ const h=n/fmx*50; const d=new Date(ds+i*86400000); return `<g><rect x="${i*42+6}" y="${66-h}" width="30" height="${Math.max(h,n?1.5:0)}" rx="3" fill="var(--review)"/><text x="${i*42+21}" y="${62-h}" text-anchor="middle" class="svgn">${n||''}</text><text x="${i*42+21}" y="80" text-anchor="middle" class="svgl">${i===0?'今日':wd[d.getDay()]}</text></g>`; }).join('');
+    const tips = [];
+    if (rm.n >= 30 && Math.round(rm.ok/rm.n*100) < target-5) tips.push('意味の正答率が目標より低めです。1日の新規カードを減らすと安定します。');
+    if (rs.n >= 20 && rm.n >= 20 && rs.ok/rs.n < rm.ok/rm.n - 0.15) tips.push('意味は覚えていてもスペルが弱めです。スペル入力カードを優先しましょう。');
+    const weak = cards.filter(isWeak).length;
+    if (weak) tips.push(`苦手カードが${weak}枚あります。例文や画像を足して作り直すと覚えやすくなります。`);
+    return `${header(title, back)}
+    <div class="panel"><h3 class="sh">習得度（${cards.length}枚）</h3>${mbar}
+      <p class="muted" style="margin:8px 0 0">「定着」は、次の復習まで3週間以上あいても覚えていられる見込みのカードです。</p></div>
+    <div class="panel"><h3 class="sh">実際の正答率（直近30日の復習）</h3>
+      <div class="kpis">${retBox('意味', rm)}${retBox('⌨ スペル', rs)}</div>
+      ${S.logsLoaded ? '' : '<p class="muted">記録を読み込み中…</p>'}</div>
+    <div class="panel"><h3 class="sh">毎日の学習枚数（30日）</h3>
+      <svg viewBox="0 0 300 80" class="chart" preserveAspectRatio="none">${bars}<line x1="0" y1="78.5" x2="300" y2="78.5" stroke="var(--line)"/></svg>
+      <div class="kpis"><div class="kpi"><div class="kl">合計</div><div class="kv">${total30}</div><div class="ks">枚</div></div>
+        <div class="kpi"><div class="kl">学習した日</div><div class="kv">${activeDays}</div><div class="ks">/30日</div></div>
+        <div class="kpi"><div class="kl">1枚の平均</div><div class="kv">${avgSec ? avgSec.toFixed(1) : '—'}</div><div class="ks">秒</div></div></div></div>
+    <div class="panel"><h3 class="sh">これから7日の復習予定</h3>
+      <svg viewBox="0 0 300 84" class="chart">${fbars}</svg></div>
+    ${tips.length ? `<div class="panel tips">${tips.map(t=>`<div>💡 ${esc(t)}</div>`).join('')}</div>` : ''}`;
   },
 
   settings: () => `${header('設定','home')}
@@ -919,7 +1170,7 @@ function openEdit(id, deckId, from){
 }
 function readEditor(){
   const e = S.editDraft; if (!e || !$('#efront')) return;
-  e.front = $('#efront').value; e.back = $('#eback').value; e.tags = $('#etags').value; e.deck_id = $('#edeck').value;
+  e.front = $('#efront').value; e.back = $('#eback').value; e.tags = $('#etags').value; e.deck_id = $('#edeck').value; e.kind = $('#ekind').value;
 }
 function saveCard(next){
   readEditor();
@@ -989,9 +1240,17 @@ document.addEventListener('click', async (ev) => {
     case 'deckedit': S.deckEditId = a.dataset.id; S.deckEditFrom = S.view; go('deckedit'); break;
     case 'backdeckedit': go(S.deckEditFrom==='deck' && S.decks[S.deckId] ? 'deck' : 'home'); break;
     case 'quickadd': quickAdd(); break;
-    case 'opendeck': S.deckId = a.dataset.id; S.search=''; go('deck'); break;
-    case 'backdeck': go('deck'); break;
-    case 'study': S.undo=null; S.view='study'; nextCard(); prefetchPron(S.deckId); break;
+    case 'opendeck': S.deckId = a.dataset.id; S.search=''; S.filter='all'; go('deck'); break;
+    case 'backdeck': S.mode='normal'; go('deck'); break;
+    case 'study': S.mode='normal'; S.undo=null; S.view='study'; nextCard(); prefetchPron(S.deckId); break;
+    case 'practice': {
+      const ids = deckCards(S.deckId).filter(isWeak).sort(()=>Math.random()-0.5).map(c=>c.id);
+      if (!ids.length){ toast('苦手カードはありません'); break; }
+      S.mode='practice'; S.practice = { queue: ids, done: 0 }; S.undo=null; S.view='study'; nextCard(); prefetchPron(S.deckId); break; }
+    case 'check': checkAnswer(); break;
+    case 'filter': S.filter = a.dataset.f; render(); break;
+    case 'stats': S.statsDeck = a.dataset.deck; if (a.dataset.deck!=='all') S.deckId = a.dataset.deck; S.logsLoaded = false; go('stats'); break;
+    case 'typing': makeTyping(S.deckEditId || S.deckId); break;
     case 'show': showAnswer(); break;
     case 'speak': if (S.cur){ const tx = S.cur[a.dataset.side]; langOf(tx)==='en-US' ? sayEnglish(tx) : speak(tx); } break;
     case 'aimode': S.aiMode = a.dataset.m; render(); break;
@@ -1066,8 +1325,13 @@ document.addEventListener('click', async (ev) => {
           front_image:null, back_image:null, front_audio:null, back_audio:null,
           fsrs:newFsrs(), due:now, first_reviewed_at:null, deleted:false, created_at:now });
       });
+      let typedN = 0;
+      if ($('#imptype')?.checked){
+        const fresh = all.map((r,i)=>({ front:r[0]||'', back:r[1]||'', tags:r[2]||'' }));
+        typedN = createTypingCards(deckId, fresh);
+      }
       S.csvText=''; S.aiText='';
-      toast(`${all.length}枚を追加しました`);
+      toast(`${all.length + typedN}枚を追加しました`);
       flush().then(updateSyncBadge);
       S.deckId = deckId; S.search=''; go('deck'); break; }
   }
@@ -1092,6 +1356,7 @@ document.addEventListener('change', async (ev) => {
   const t = ev.target;
   if (t.id==='aidir'){ S.aiDir = t.value; $('#promptbox').textContent = aiPrompt(); }
   if (t.id==='imprev') S.impRev = t.checked;
+  if (t.id==='imptype') S.impType = t.checked;
   if (t.id==='autospeak'){ try{ localStorage.setItem('kioku:autospeak', t.value); }catch(e){} toast('保存しました'); }
   if (t.id==='impdeck'){ S.importDeck = t.value; $('#newdeckwrap').hidden = t.value!=='__new'; }
   if (t.id==='csvfile' && t.files[0]){
@@ -1112,13 +1377,18 @@ document.addEventListener('change', async (ev) => {
 // クイック追加：表でEnter→裏へ、裏でEnter→追加（日本語の変換確定のEnterは無視）
 document.addEventListener('keydown', (ev) => {
   if (ev.key!=='Enter' || ev.isComposing || ev.keyCode===229) return;
+  if (ev.target.id==='typein'){ ev.preventDefault(); checkAnswer(); return; }
   if (ev.target.id==='qfront'){ ev.preventDefault(); $('#qback').focus(); }
   else if (ev.target.id==='qback'){ ev.preventDefault(); quickAdd(); }
   else if (ev.target.id==='dname' || ev.target.id==='dnew' || ev.target.id==='dret'){ ev.preventDefault(); $('[data-act=savedeck]')?.click(); }
 });
 document.addEventListener('keydown', (ev) => {
   if (S.view!=='study' || ev.target.closest('input,textarea,select')) return;
-  if (ev.key===' ' || ev.key==='Enter'){ ev.preventDefault(); if (!S.shown) showAnswer(); else answer(Rating.Good); }
+  if (ev.key===' ' || ev.key==='Enter'){
+    ev.preventDefault();
+    if (!S.shown){ if (S.cur && isType(S.cur)) $('#typein')?.focus(); else showAnswer(); }
+    else answer(suggestedRating());
+  }
   else if (S.shown && ['1','2','3','4'].includes(ev.key)) answer(Number(ev.key));
   else if (ev.key==='z' || ev.key==='Z') undo();
 });
