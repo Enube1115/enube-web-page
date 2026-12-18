@@ -91,6 +91,14 @@ pre.prompt{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px s
   background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:.92}
 .warn{color:var(--learn)!important}
+.drillhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;font-size:15px}
+.pbar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:8px}
+.pbar span{display:block;height:100%;background:var(--review);transition:width .3s}
+.dchips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px;justify-content:center}
+.dchip{font-size:11px;letter-spacing:1px;padding:3px 7px;border-radius:10px;background:var(--panel);border:1px solid var(--line);color:var(--sub)}
+.dchip.cur{border-color:var(--accent);color:var(--accent)}
+.dchip.done{background:#dcfce7;color:#166534;border-color:#86efac}
+@media (prefers-color-scheme: dark){.dchip.done{background:#14361f;color:#86efac;border-color:#166534}}
 .listenface{min-height:220px;display:flex;flex-direction:column;justify-content:center}
 .listenface .txt{font-size:26px}
 .listenface .back{color:var(--accent);font-weight:600}
@@ -545,6 +553,141 @@ function makeTyping(deckId){
 function createTypingCardsCount(deckId){
   const have = new Set(deckCards(deckId).filter(isType).map(c => c.front.trim()+'\u0000'+c.back.trim()));
   return new Set(typingPairs(deckCards(deckId)).map(([f,b])=>f.trim()+'\u0000'+b.trim()).filter(k=>!have.has(k))).size;
+}
+// ====== 段階学習（5個ずつ覚えて、前の分とまとめて確認する） ======
+// 5個（A）→ 5個（B）→ A+Bの10個 → 5個（C）→ A+B+Cの15個 … 各ラウンドは全カードを決められた回数正解したら合格。
+// 新しい5個に合格した時点で、そのカードを普段の復習（FSRS）に登録する。まとめの確認は記録しない。
+const DRILL_DEFAULT = { size:5, need:3 };
+function drillPrefs(){ try{ return { ...DRILL_DEFAULT, ...JSON.parse(localStorage.getItem('kioku:drillprefs')||'{}') }; }catch(e){ return { ...DRILL_DEFAULT }; } }
+function drillKey(deckId){ return key('drill:'+deckId); }
+function saveDrill(){ try{ if (S.drill) localStorage.setItem(drillKey(S.drill.deckId), JSON.stringify(S.drill)); }catch(e){} }
+function clearDrill(deckId){ try{ localStorage.removeItem(drillKey(deckId)); }catch(e){} }
+function loadDrill(deckId){
+  try{
+    const d = JSON.parse(localStorage.getItem(drillKey(deckId))||'null');
+    if (!d) return null;
+    if (d.day !== dayKey(Date.now())) { clearDrill(deckId); return null; }   // 日をまたいだら新しく始める
+    return d;
+  }catch(e){ return null; }
+}
+const gCache = {};
+function gradF(deck){
+  const r = Math.min(0.97, Math.max(0.7, Number(deck?.retention)||0.9));
+  return gCache[r] ||= fsrs(generatorParameters({ request_retention:r, enable_fuzz:true, maximum_interval:36500, enable_short_term:false }));
+}
+function drillNewCards(deckId, exclude){
+  return deckCards(deckId).filter(c => c.fsrs.state===0 && !isType(c) && !exclude.has(c.id))
+    .sort((a,b)=>(a.created_at||'').localeCompare(b.created_at||''));
+}
+function nextGroup(){
+  const D = S.drill;
+  const used = new Set(D.groups.flat());
+  const g = drillNewCards(D.deckId, used).slice(0, D.size).map(c=>c.id);
+  return g.length ? g : null;
+}
+function startRound(ids){
+  const D = S.drill;
+  const order = [...ids].sort(()=>Math.random()-0.5);
+  D.round = { ids:[...ids], queue:order, cnt:Object.fromEntries(ids.map(i=>[i,0])), miss:Object.fromEntries(ids.map(i=>[i,0])) };
+  D.between = null; D.shown = false;
+}
+function startDrill(deckId){
+  const saved = loadDrill(deckId);
+  if (saved){ S.drill = saved; S.drill.shown = false; }
+  else {
+    const pr = drillPrefs();
+    S.drill = { deckId, day: dayKey(Date.now()), size: pr.size, need: pr.need, groups: [], stage: null, round: null, between: null, learned: 0, shown: false };
+    const g = nextGroup();
+    if (!g){ S.drill = null; toast('新しいカード（未学習）がありません'); return; }
+    S.drill.groups.push(g); S.drill.stage = { type:'group', gi:0 };
+    startRound(g);
+  }
+  saveDrill(); S.view = 'drill'; render(); window.scrollTo(0,0);
+  drillShowFront();
+}
+function drillCur(){ const D = S.drill; return D?.round ? S.cards[D.round.queue[0]] : null; }
+function drillShowFront(){
+  const c = drillCur(); if (!c) return;
+  S.drill.shown = false; S.shownAt = Date.now();
+  if (autoSpeak()==='both') speakAny(c.front);
+}
+function drillReveal(){
+  const D = S.drill; const c = drillCur(); if (!c || D.shown) return;
+  D.shown = true; render();
+  if (autoSpeak()!=='off') speakAny(c.back);
+}
+function drillAnswer(ok){
+  const D = S.drill; const R = D.round; if (!R || !D.shown) return;
+  const id = R.queue.shift();
+  // 存在しない（削除された）カードは外す
+  if (!S.cards[id]){ R.ids = R.ids.filter(x=>x!==id); }
+  else if (ok){
+    R.cnt[id]++;
+    if (R.cnt[id] < D.need){
+      // 少し後（3〜5枚後）にもう一度
+      const pos = Math.min(R.queue.length, 3 + Math.floor(Math.random()*3));
+      R.queue.splice(pos, 0, id);
+    }
+  } else {
+    R.miss[id]++;
+    // 間違えたらすぐ（2枚後）にもう一度
+    const pos = Math.min(R.queue.length, 2);
+    R.queue.splice(pos, 0, id);
+  }
+  D.shown = false;
+  if (!R.queue.length) return finishRound();
+  saveDrill(); render(); drillShowFront();
+}
+function graduate(id, rating){
+  const row = S.cards[id]; if (!row || row.fsrs.state!==0) return;
+  const deck = S.decks[row.deck_id];
+  const now = new Date();
+  const { card, log } = gradF(deck).next(toFsrs(row), now, rating);
+  row.fsrs = fromFsrs(card); row.due = row.fsrs.due;
+  if (!row.first_reviewed_at) row.first_reviewed_at = now.toISOString();
+  upsertLocal('srs_cards', row);
+  enqueue({ t:'upsert', table:'srs_review_logs', row:{
+    id:uuid(), user_id:S.user.id, card_id:row.id, rating, state:log.state,
+    elapsed_days:log.elapsed_days, scheduled_days:card.scheduled_days,
+    stability:card.stability, difficulty:card.difficulty, duration_ms:0, reviewed_at: now.toISOString() } });
+  bumpStat(now.getTime(), 1);
+}
+function finishRound(){
+  const D = S.drill, R = D.round;
+  let msg;
+  if (D.stage.type==='group'){
+    // 新しい5個に合格 → 普段の復習に登録（間違えなければ「正解」、間違えたら「難しい」扱い）
+    for (const id of R.ids) graduate(id, R.miss[id] ? Rating.Hard : Rating.Good);
+    D.learned += R.ids.length;
+    flush().then(updateSyncBadge);
+    if (D.groups.length >= 2){ D.stage = { type:'mix' }; msg = `新しい${R.ids.length}個に合格！ 次は今までの${D.groups.flat().length}個をまとめて確認します。`; D.next = 'mix'; }
+    else { D.next = 'group'; msg = `${R.ids.length}個に合格！ 次の新しい単語に進みます。`; }
+  } else {
+    D.next = 'group'; msg = `まとめの${R.ids.length}個に合格！ 次の新しい単語に進みます。`;
+  }
+  const missTotal = Object.values(R.miss).reduce((a,b)=>a+b,0);
+  D.between = { msg, missTotal, n: R.ids.length };
+  D.round = null;
+  if (D.next==='group' && !nextGroupPeek()) {
+    D.between.msg = (D.stage.type==='mix' ? `まとめの${R.ids.length}個に合格！` : `${R.ids.length}個に合格！`) + ' このデッキの新しい単語は全部覚えました。おつかれさま！';
+    D.next = 'done';
+  }
+  saveDrill(); render();
+}
+function nextGroupPeek(){ const used = new Set(S.drill.groups.flat()); return drillNewCards(S.drill.deckId, used).length > 0; }
+function drillContinue(){
+  const D = S.drill;
+  if (D.next==='mix'){ startRound(D.groups.flat().filter(id=>S.cards[id])); }
+  else if (D.next==='group'){
+    const g = nextGroup();
+    if (!g){ D.next='done'; saveDrill(); render(); return; }
+    D.groups.push(g); D.stage = { type:'group', gi:D.groups.length-1 }; startRound(g);
+  } else return;
+  saveDrill(); render(); window.scrollTo(0,0); drillShowFront();
+}
+function endDrill(){
+  if (S.drill?.next==='done' || (S.drill && !S.drill.round && !S.drill.between)) clearDrill(S.drill.deckId);
+  S.drill = null; go('deck');
 }
 function makeReverse(deckId){
   const cards = deckCards(deckId).filter(c => !isType(c));
@@ -1047,6 +1190,7 @@ const views = {
       <div style="display:flex;justify-content:center">${countsHtml(c)}</div>
       <button class="btn" data-act="study" ${todo===0?'disabled':''}>${todo===0 ? (all.length ? '今日の分は完了！' : 'まずカードを追加しましょう') : '学習する'}</button>
       ${weakN ? `<button class="btn sec warn" data-act="practice">⚠ 苦手カード ${weakN}枚を練習</button>` : ''}
+      ${all.some(x=>x.fsrs.state===0 && !isType(x)) ? `<button class="btn sec" data-act="drill">📚 段階で覚える（${drillPrefs().size}個ずつ）${loadDrill(d.id) ? '・続きから' : ''}</button>` : ''}
       ${all.length ? `<button class="btn sec" data-act="listen">🎧 聞き流す（表→裏を自動で読み上げ）</button>` : ''}
       ${all.length ? `<div class="linkrow" style="justify-content:center;margin-top:2px"><button class="linkbtn" data-act="stats" data-deck="${d.id}">📊 習得度と記録を見る</button></div>` : ''}
     </div>
@@ -1088,6 +1232,13 @@ const views = {
       </div>
       <p class="muted">新規カードは1日20枚くらいがおすすめ。定着率を上げると忘れにくくなる代わりに、毎日の復習が増えます（迷ったら90%）。</p>
       <button class="btn" data-act="savedeck">${isNew ? 'デッキを作る' : '保存'}</button>
+    </div>
+    <div class="panel">
+      <h3 class="sh">📚 段階で覚える の設定（全デッキ共通）</h3>
+      <div class="row">
+        <div><label class="f" style="margin-top:0">1回に覚える数</label><select id="dsize">${[3,5,7,10].map(n=>`<option value="${n}" ${drillPrefs().size===n?'selected':''}>${n}個</option>`).join('')}</select></div>
+        <div><label class="f" style="margin-top:0">合格に必要な正解</label><select id="dneed">${[1,2,3,4,5].map(n=>`<option value="${n}" ${drillPrefs().need===n?'selected':''}>${n}回</option>`).join('')}</select></div>
+      </div>
     </div>
     ${isNew ? '' : `<div class="panel stack">
       <button class="btn sec" data-act="typing">⌨ スペル入力カードを作る（日本語→英語をタイプ）</button>
@@ -1283,6 +1434,42 @@ const views = {
     ${tips.length ? `<div class="panel tips">${tips.map(t=>`<div>💡 ${esc(t)}</div>`).join('')}</div>` : ''}`;
   },
 
+  drill: () => {
+    const D = S.drill; const d = S.decks[D.deckId];
+    const stageNo = D.groups.length;
+    if (D.between){
+      const b = D.between;
+      const done = D.next==='done';
+      return `${header('段階で覚える','enddrill')}
+      <div class="panel empty">
+        <div style="font-size:40px">${done ? '🎉' : '✅'}</div>
+        <p>${esc(b.msg)}</p>
+        <p class="muted">${b.missTotal ? `このラウンドで間違えた回数：${b.missTotal}回` : 'このラウンドはノーミス！'}<br>今日覚えた新しい単語：${D.learned}個（明日以降の復習に入りました）</p>
+      </div>
+      ${done ? `<button class="btn" data-act="enddrill">デッキに戻る</button>` :
+        `<button class="btn" data-act="drillnext">${D.next==='mix' ? `まとめて確認（${D.groups.flat().length}個）へ` : `次の${D.size}個へ`}</button>
+         <button class="btn sec" style="margin-top:10px" data-act="enddrill">今日はここまで</button>`}
+      ${D.groups.flat().length >= 20 && !done ? `<p class="muted" style="text-align:center;margin-top:10px">まとめの数が多くなってきました。疲れたら止めても、覚えた分は明日から復習に出てきます。</p>` : ''}`;
+    }
+    const R = D.round; const c = drillCur();
+    if (!R || !c) return `${header('段階で覚える','enddrill')}<div class="panel empty">カードがありません</div>`;
+    const total = R.ids.length * D.need;
+    const got = R.ids.reduce((a,id)=>a+Math.min(D.need, R.cnt[id]||0),0);
+    const title = D.stage.type==='group' ? `ステップ${stageNo}：新しい${R.ids.length}個` : `まとめ確認：${R.ids.length}個`;
+    const dots = R.ids.map(id => { const n = Math.min(D.need, R.cnt[id]||0); const card = S.cards[id];
+      return `<div class="dchip ${id===c.id?'cur':''} ${n>=D.need?'done':''}" title="${esc(card?.front||'')}">${'●'.repeat(n)}${'○'.repeat(D.need-n)}</div>`; }).join('');
+    return `${header('段階で覚える','enddrill')}
+    <div class="drillhead"><b>${esc(title)}</b><span class="muted">全部${D.need}回正解で合格</span></div>
+    <div class="pbar"><span style="width:${got/total*100}%"></span></div>
+    <div class="dchips">${dots}</div>
+    <div class="study">${cardFace(c, D.shown)}
+      ${D.shown
+        ? `<div class="answers two"><button class="a1" data-act="drillans" data-ok="0">わからなかった<small>すぐもう一度</small></button><button class="a3" data-act="drillans" data-ok="1">わかった<small>あと${Math.max(0, D.need-(R.cnt[c.id]||0)-1)}回</small></button></div>`
+        : `<button class="btn" style="margin-top:14px" data-act="drillshow">答えを見る</button>`}
+      <div class="kbd">Space：答えを見る／わかった　1：わからなかった</div>
+    </div>`;
+  },
+
   listen: () => {
     const L = S.listen, p = L.prefs;
     const opt = (id, cur, list) => `<select id="${id}">${list.map(([v,l])=>`<option value="${v}" ${String(cur)===String(v)?'selected':''}>${l}</option>`).join('')}</select>`;
@@ -1414,6 +1601,11 @@ document.addEventListener('click', async (ev) => {
     case 'opendeck': S.deckId = a.dataset.id; S.search=''; S.filter='all'; go('deck'); break;
     case 'backdeck': S.mode='normal'; go('deck'); break;
     case 'listen': startListen(S.deckId); break;
+    case 'drill': startDrill(S.deckId); break;
+    case 'drillshow': drillReveal(); break;
+    case 'drillans': drillAnswer(a.dataset.ok==='1'); break;
+    case 'drillnext': drillContinue(); break;
+    case 'enddrill': endDrill(); break;
     case 'stoplisten': pauseListen(); S.listen = null; go('deck'); break;
     case 'lplay': playListen(); break;
     case 'lpause': pauseListen(); break;
@@ -1429,7 +1621,7 @@ document.addEventListener('click', async (ev) => {
     case 'stats': S.statsDeck = a.dataset.deck; if (a.dataset.deck!=='all') S.deckId = a.dataset.deck; S.logsLoaded = false; go('stats'); break;
     case 'typing': makeTyping(S.deckEditId || S.deckId); break;
     case 'show': showAnswer(); break;
-    case 'speak': if (S.cur){ const tx = S.cur[a.dataset.side]; langOf(tx)==='en-US' ? sayEnglish(tx) : speak(tx); } break;
+    case 'speak': if (S.view==='drill' ? drillCur() : S.cur){ const tx = (S.view==='drill' ? drillCur() : S.cur)[a.dataset.side]; langOf(tx)==='en-US' ? sayEnglish(tx) : speak(tx); } break;
     case 'aimode': S.aiMode = a.dataset.m; render(); break;
     case 'reverse': makeReverse(S.deckEditId || S.deckId); break;
     case 'ans': answer(Number(a.dataset.r)); break;
@@ -1534,6 +1726,11 @@ document.addEventListener('change', async (ev) => {
   if (t.id==='aidir'){ S.aiDir = t.value; $('#promptbox').textContent = aiPrompt(); }
   if (t.id==='imprev') S.impRev = t.checked;
   if (t.id==='imptype') S.impType = t.checked;
+  if (t.id==='dsize' || t.id==='dneed'){
+    const p = drillPrefs(); p[t.id==='dsize'?'size':'need'] = Number(t.value);
+    try{ localStorage.setItem('kioku:drillprefs', JSON.stringify(p)); }catch(e){}
+    toast('保存しました（次に始める時から有効）');
+  }
   if (['ltarget','lgap','lrate','ltwice','lshuffle'].includes(t.id) && S.listen){
     const p = S.listen.prefs;
     if (t.id==='ltarget') p.target = t.value;
@@ -1570,6 +1767,12 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.target.id==='dname' || ev.target.id==='dnew' || ev.target.id==='dret'){ ev.preventDefault(); $('[data-act=savedeck]')?.click(); }
 });
 document.addEventListener('keydown', (ev) => {
+  if (S.view==='drill' && S.drill?.round && !ev.target.closest('input,select,textarea')){
+    if (ev.key===' ' || ev.key==='Enter'){ ev.preventDefault(); S.drill.shown ? drillAnswer(true) : drillReveal(); }
+    else if (ev.key==='1' && S.drill.shown) drillAnswer(false);
+    else if ((ev.key==='2'||ev.key==='3') && S.drill.shown) drillAnswer(true);
+    return;
+  }
   if (S.view==='listen' && !ev.target.closest('input,select,textarea')){
     if (ev.key===' '){ ev.preventDefault(); S.listen.playing ? pauseListen() : playListen(); }
     else if (ev.key==='ArrowRight') skipListen(1);
