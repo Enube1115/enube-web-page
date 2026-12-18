@@ -91,6 +91,21 @@ pre.prompt{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px s
   background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:.92}
 .warn{color:var(--learn)!important}
+.choices{display:grid;gap:8px;margin-top:12px}
+.choice{display:flex;align-items:center;gap:10px;text-align:left;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:17px;cursor:pointer;font-family:inherit}
+.choice .num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--bg);color:var(--sub);font-size:13px;display:flex;align-items:center;justify-content:center}
+.choice.right{border-color:var(--review);background:#dcfce7;color:#166534}
+.choice.wrong{border-color:var(--learn);background:#fee2e2;color:#991b1b}
+.choice.dim{opacity:.5}
+@media (prefers-color-scheme: dark){.choice.right{background:#14361f;color:#86efac}.choice.wrong{background:#3b1414;color:#fca5a5}}
+.testq{flex:none;min-height:140px;display:flex;flex-direction:column;justify-content:center}
+.testq .audio-btn,.listenface .audio-btn{align-self:center}
+.cardans{text-align:center;font-size:22px;margin:14px 0 4px;color:var(--accent);font-weight:600}
+.score{font-size:44px;font-weight:800;margin:4px 0}
+.wrongrow{padding:10px 2px;border-bottom:1px solid var(--line);display:flex;gap:12px;justify-content:space-between}
+.wrongrow .ans{text-align:right;color:var(--accent);font-weight:600}
+.wrongrow .your{display:block;color:var(--learn);font-weight:400;font-size:12px}
+.histrow{display:flex;justify-content:space-between;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:14px}
 .drillhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px;font-size:15px}
 .pbar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:8px}
 .pbar span{display:block;height:100%;background:var(--review);transition:width .3s}
@@ -581,7 +596,8 @@ function drillPool(deckId, target){
 }
 function drillNewCards(deckId, exclude){
   const target = S.drill?.target || drillPrefs().target;
-  const cs = drillPool(deckId, target).filter(c => !exclude.has(c.id));
+  const only = S.drill?.only ? new Set(S.drill.only) : null;
+  const cs = (only ? deckCards(deckId).filter(c => only.has(c.id)) : drillPool(deckId, target)).filter(c => !exclude.has(c.id));
   const byDue = (a,b)=>Date.parse(a.due)-Date.parse(b.due);
   const learning = cs.filter(c => c.fsrs.state===1 || c.fsrs.state===3).sort(byDue);
   const review = cs.filter(c => c.fsrs.state===2).sort(byDue);
@@ -600,12 +616,12 @@ function startRound(ids){
   D.round = { ids:[...ids], queue:order, cnt:Object.fromEntries(ids.map(i=>[i,0])), miss:Object.fromEntries(ids.map(i=>[i,0])) };
   D.between = null; D.shown = false;
 }
-function startDrill(deckId){
-  const saved = loadDrill(deckId);
+function startDrill(deckId, onlyIds){
+  const saved = onlyIds ? null : loadDrill(deckId);
   if (saved){ S.drill = saved; S.drill.shown = false; }
   else {
     const pr = drillPrefs();
-    S.drill = { deckId, day: dayKey(Date.now()), size: pr.size, need: pr.need, target: pr.target, groups: [], stage: null, round: null, between: null, learned: 0, shown: false };
+    S.drill = { deckId, day: dayKey(Date.now()), size: pr.size, need: pr.need, target: pr.target, only: onlyIds || null, groups: [], stage: null, round: null, between: null, learned: 0, shown: false };
     const g = nextGroup();
     if (!g){ S.drill = null; toast(pr.target==='all' ? 'カードがありません' : 'まだ覚えていないカード（未学習・学習中）がありません'); return; }
     S.drill.groups.push(g); S.drill.stage = { type:'group', gi:0 };
@@ -698,6 +714,85 @@ function drillContinue(){
 function endDrill(){
   if (S.drill?.next==='done' || (S.drill && !S.drill.round && !S.drill.between)) clearDrill(S.drill.deckId);
   S.drill = null; go('deck');
+}
+// ====== テスト（実力チェック。復習の予定・記録は変えない） ======
+const TEST_DEFAULT = { format:'choice', dir:'ja2en', count:20, range:'all' };
+function testPrefs(){ try{ return { ...TEST_DEFAULT, ...JSON.parse(localStorage.getItem('kioku:testprefs')||'{}') }; }catch(e){ return { ...TEST_DEFAULT }; } }
+function saveTestPrefs(p){ try{ localStorage.setItem('kioku:testprefs', JSON.stringify(p)); }catch(e){} }
+function testHistory(deckId){ try{ return JSON.parse(localStorage.getItem(key('tests:'+deckId))||'[]'); }catch(e){ return []; } }
+function pushTestHistory(deckId, rec){ try{ const h = testHistory(deckId); h.unshift(rec); localStorage.setItem(key('tests:'+deckId), JSON.stringify(h.slice(0,20))); }catch(e){} }
+// カードの「日本語側」「英語側」を見分ける（分からない時は 表→裏）
+function sides(c){
+  const lf = langOf(c.front), lb = langOf(c.back);
+  if (lb==='en-US' && lf!=='en-US') return { ja:c.front, en:c.back };
+  if (lf==='en-US' && lb!=='en-US') return { ja:c.back, en:c.front };
+  return { ja:c.front, en:c.back, unknown:true };
+}
+function testPool(deckId, range){
+  let cs = deckCards(deckId).filter(c => !isType(c) && c.front.trim() && c.back.trim());
+  if (range==='studied') cs = cs.filter(c => c.fsrs.state!==0);
+  if (range==='weak') cs = cs.filter(c => isWeak(c) || (c.fsrs.lapses||0) >= 1);
+  return cs;
+}
+function buildTest(deckId, prefs, onlyIds){
+  let pool = onlyIds ? deckCards(deckId).filter(c => onlyIds.includes(c.id)) : testPool(deckId, prefs.range);
+  pool = [...pool].sort(() => Math.random()-0.5);
+  if (!onlyIds && prefs.count !== 'all') pool = pool.slice(0, Number(prefs.count));
+  const all = testPool(deckId, 'all');
+  const fmt = prefs.format;
+  // 書き取りは「日本語→英語」で固定（英語のつづりを書く）
+  const dir = fmt==='typing' ? 'ja2en' : prefs.dir;
+  return pool.map(c => {
+    const sd = sides(c);
+    const q = dir==='ja2en' ? sd.ja : sd.en, a = dir==='ja2en' ? sd.en : sd.ja;
+    let choices = null;
+    if (fmt==='choice'){
+      const others = [...new Set(all.filter(o => o.id!==c.id).map(o => { const s2 = sides(o); return dir==='ja2en' ? s2.en : s2.ja; })
+        .filter(x => x && normAns(x)!==normAns(a)))].sort(() => Math.random()-0.5).slice(0,3);
+      choices = [a, ...others].sort(() => Math.random()-0.5);
+    }
+    return { id:c.id, q, a, choices, picked:null, typed:null, ok:null };
+  });
+}
+function startTest(deckId, onlyIds){
+  const prefs = testPrefs();
+  const qs = buildTest(deckId, prefs, onlyIds);
+  if (!qs.length){ toast('テストできるカードがありません'); return; }
+  if (prefs.format==='choice' && testPool(deckId,'all').length < 4){ toast('4択には4枚以上のカードが必要です'); return; }
+  S.test = { deckId, format: prefs.format, qs, i:0, answered:false, startedAt: Date.now(), retry: !!onlyIds };
+  S.view = 'test'; render(); window.scrollTo(0,0);
+  testAfterRender();
+}
+function testCur(){ return S.test?.qs[S.test.i]; }
+function testAfterRender(){
+  const T = S.test, q = testCur(); if (!q) return;
+  if (!T.answered){
+    if (autoSpeak()==='both') speakAny(q.q);
+    if (T.format==='typing') $('#ttype')?.focus();
+  }
+}
+function testJudge(ok){
+  const T = S.test, q = testCur(); if (!q || T.answered) return;
+  q.ok = ok; T.answered = true; render();
+  if (autoSpeak()!=='off'){ const en = langOf(q.a)==='en-US' ? q.a : langOf(q.q)==='en-US' ? q.q : null; if (en) speakAny(en); }
+}
+function testPick(idx){
+  const q = testCur(); if (!q || S.test.answered) return;
+  q.picked = idx; testJudge(normAns(q.choices[idx])===normAns(q.a));
+}
+function testCheckTyped(){
+  const q = testCur(); if (!q || S.test.answered) return;
+  q.typed = $('#ttype')?.value || ''; testJudge(checkTyped(q.typed, q.a));
+}
+function testNext(){
+  const T = S.test; if (!T.answered) return;
+  T.i++; T.answered = false; T.revealed = false;
+  if (T.i >= T.qs.length){
+    T.done = true; T.sec = Math.round((Date.now()-T.startedAt)/1000);
+    const ok = T.qs.filter(q=>q.ok).length;
+    if (!T.retry) pushTestHistory(T.deckId, { at: Date.now(), format: T.format, n: T.qs.length, ok, sec: T.sec });
+  }
+  render(); window.scrollTo(0,0); testAfterRender();
 }
 function makeReverse(deckId){
   const cards = deckCards(deckId).filter(c => !isType(c));
@@ -1202,6 +1297,7 @@ const views = {
       ${weakN ? `<button class="btn sec warn" data-act="practice">⚠ 苦手カード ${weakN}枚を練習</button>` : ''}
       ${(() => { const pool = drillPool(d.id, drillPrefs().target).length;
         return all.length ? `<button class="btn sec" data-act="drill" ${pool?'':'disabled'}>📚 段階で覚える（${drillPrefs().size}個ずつ）${loadDrill(d.id) ? '・続きから' : pool ? `・対象${pool}個` : '・対象なし'}</button>` : ''; })()}
+      ${all.length ? `<button class="btn sec" data-act="testsetup">📝 テスト（4択・書き取り・自己採点）</button>` : ''}
       ${all.length ? `<button class="btn sec" data-act="listen">🎧 聞き流す（表→裏を自動で読み上げ）</button>` : ''}
       ${all.length ? `<div class="linkrow" style="justify-content:center;margin-top:2px"><button class="linkbtn" data-act="stats" data-deck="${d.id}">📊 習得度と記録を見る</button></div>` : ''}
     </div>
@@ -1447,6 +1543,83 @@ const views = {
     ${tips.length ? `<div class="panel tips">${tips.map(t=>`<div>💡 ${esc(t)}</div>`).join('')}</div>` : ''}`;
   },
 
+  testsetup: () => {
+    const d = S.decks[S.deckId]; const p = testPrefs();
+    const opt = (id, cur, list) => `<select id="${id}">${list.map(([v,l])=>`<option value="${v}" ${String(cur)===String(v)?'selected':''}>${l}</option>`).join('')}</select>`;
+    const n = { all: testPool(d.id,'all').length, studied: testPool(d.id,'studied').length, weak: testPool(d.id,'weak').length };
+    const hist = testHistory(d.id).slice(0,5);
+    const fmtName = { choice:'4択', typing:'書き取り', self:'自己採点' };
+    return `${header('📝 テスト','backdeck')}
+    <div class="panel">
+      <label class="f" style="margin-top:0">形式</label>
+      ${opt('tformat', p.format, [['choice','4択（選んで答える）'],['typing','書き取り（英語をタイプ・自動採点）'],['self','自己採点（答えを見て○×）']])}
+      <div id="tdirwrap" ${p.format==='typing'?'hidden':''}><label class="f">出題</label>
+      ${opt('tdir', p.dir, [['ja2en','日本語 → 英語を答える'],['en2ja','英語 → 日本語を答える']])}</div>
+      <div class="row">
+        <div><label class="f">範囲</label>${opt('trange', p.range, [['all',`全部（${n.all}）`],['studied',`学習したもの（${n.studied}）`],['weak',`間違えたことがあるもの（${n.weak}）`]])}</div>
+        <div><label class="f">問題数</label>${opt('tcount', p.count, [[10,'10問'],[20,'20問'],[30,'30問'],[50,'50問'],['all','全部']])}</div>
+      </div>
+      <p class="muted">テストは実力チェック用なので、復習の予定や記録は変わりません。</p>
+      <button class="btn" data-act="teststart">テストを始める</button>
+    </div>
+    ${hist.length ? `<div class="panel"><h3 class="sh">最近の結果</h3>${hist.map(h => {
+      const dt = new Date(h.at); const pct = Math.round(h.ok/h.n*100);
+      return `<div class="histrow"><span>${dt.getMonth()+1}/${dt.getDate()} ${String(dt.getHours()).padStart(2,'0')}:${String(dt.getMinutes()).padStart(2,'0')}</span><span>${fmtName[h.format]||''}</span><b class="${pct>=80?'c-review':pct<60?'c-learn':''}">${h.ok}/${h.n}（${pct}%）</b></div>`; }).join('')}</div>` : ''}`;
+  },
+
+  test: () => {
+    const T = S.test;
+    if (T.done){
+      const ok = T.qs.filter(q=>q.ok).length, n = T.qs.length, pct = Math.round(ok/n*100);
+      const wrong = T.qs.filter(q=>!q.ok);
+      const m = Math.floor(T.sec/60), sc = T.sec%60;
+      return `${header('📝 テスト結果','backtest')}
+      <div class="panel" style="text-align:center">
+        <div class="score ${pct>=80?'c-review':pct<60?'c-learn':''}">${ok} / ${n}</div>
+        <div style="font-size:20px;font-weight:700">${pct}点</div>
+        <div class="muted">かかった時間 ${m ? m+'分' : ''}${sc}秒${T.retry ? '　（間違えた問題の再テスト）' : ''}</div>
+        <p style="margin:12px 0 0">${pct===100 ? '🎉 全問正解！' : pct>=80 ? 'いい感じです。間違えた単語だけ見直しましょう。' : pct>=60 ? 'あと少し。間違えた単語を重点的に。' : '間違えた単語を「段階で覚える」で固めましょう。'}</p>
+      </div>
+      ${wrong.length ? `<div class="panel"><h3 class="sh">間違えた問題（${wrong.length}）</h3>
+        ${wrong.map(q => `<div class="wrongrow"><div>${esc(q.q)}</div><div class="ans">${esc(q.a)}${q.typed!=null ? `<span class="your">あなた：${esc(q.typed)||'（空欄）'}</span>` : q.picked!=null ? `<span class="your">あなた：${esc(q.choices[q.picked])}</span>` : ''}</div></div>`).join('')}
+      </div>
+      <div class="stack">
+        <button class="btn" data-act="testretry">間違えた${wrong.length}問だけもう一度テスト</button>
+        <button class="btn sec" data-act="testdrill">間違えた${wrong.length}個を「段階で覚える」で練習</button>
+      </div>` : ''}
+      <div class="stack" style="margin-top:10px">
+        <button class="btn sec" data-act="testagain">別の問題でもう一度</button>
+        <button class="btn sec" data-act="backtest">デッキに戻る</button>
+      </div>`;
+    }
+    const q = testCur(); const n = T.qs.length;
+    const okN = T.qs.slice(0, T.i).filter(x=>x.ok).length;
+    let body = '';
+    if (T.format==='choice'){
+      body = `<div class="choices">${q.choices.map((c,i) => {
+        let cls = '';
+        if (T.answered){ if (normAns(c)===normAns(q.a)) cls = 'right'; else if (i===q.picked) cls = 'wrong'; else cls = 'dim'; }
+        return `<button class="choice ${cls}" data-act="tpick" data-i="${i}" ${T.answered?'disabled':''}><span class="num">${i+1}</span>${esc(c)}</button>`; }).join('')}</div>`;
+    } else if (T.format==='typing'){
+      body = T.answered
+        ? (q.ok ? `<div class="typeres ok">⭕ 正解！ <b>${esc(q.typed)}</b></div>` : `<div class="typeres ng">❌ あなたの答え：<b>${esc(q.typed)||'（空欄）'}</b><br>正解：<b class="spell">${diffHtml(q.typed, q.a)}</b></div>`)
+        : `<div class="typebox"><input type="text" id="ttype" placeholder="英語でつづりを入力" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button class="btn" data-act="tcheck">採点</button></div>`;
+    } else {
+      body = T.answered ? `<div class="typeres ${q.ok?'ok':'ng'}">${q.ok?'⭕ 正解にしました':'❌ 不正解にしました'}</div>`
+        : T.revealed ? `<div class="cardans">${esc(q.a)}</div><div class="answers two"><button class="a1" data-act="tself" data-ok="0">× わからなかった</button><button class="a3" data-act="tself" data-ok="1">○ 正解</button></div>`
+        : `<button class="btn" style="margin-top:14px" data-act="treveal">答えを見る</button>`;
+    }
+    return `${header('📝 テスト','backtest')}
+    <div class="drillhead"><b>第${T.i+1}問 / ${n}</b><span class="muted">正解 ${okN}</span></div>
+    <div class="pbar"><span style="width:${T.i/n*100}%"></span></div>
+    <div class="cardface testq"><div class="txt">${esc(q.q)}</div>
+      ${langOf(q.q) ? `<button class="audio-btn" data-act="tspeak">🔈</button>` : ''}
+      ${T.answered && T.format!=='self' ? `<hr><div class="txt" style="color:var(--accent)">${esc(q.a)}</div>` : ''}</div>
+    ${body}
+    ${T.answered ? `<button class="btn" style="margin-top:12px" data-act="tnext">${T.i+1>=n ? '結果を見る' : '次の問題'}</button>` : ''}
+    <div class="kbd">${T.format==='choice' ? '1〜4：選ぶ　' : T.format==='typing' ? 'Enter：採点　' : 'Space：答えを見る　1：×　3：○　'}Enter：次へ</div>`;
+  },
+
   drill: () => {
     const D = S.drill; const d = S.decks[D.deckId];
     const stageNo = D.groups.length;
@@ -1615,6 +1788,18 @@ document.addEventListener('click', async (ev) => {
     case 'backdeck': S.mode='normal'; go('deck'); break;
     case 'listen': startListen(S.deckId); break;
     case 'drill': startDrill(S.deckId); break;
+    case 'testsetup': go('testsetup'); break;
+    case 'teststart': startTest(S.deckId); break;
+    case 'tpick': testPick(Number(a.dataset.i)); break;
+    case 'tcheck': testCheckTyped(); break;
+    case 'treveal': S.test.revealed = true; render(); break;
+    case 'tself': testJudge(a.dataset.ok==='1'); break;
+    case 'tnext': testNext(); break;
+    case 'tspeak': { const q = testCur(); if (q) speakAny(q.q); break; }
+    case 'backtest': S.test = null; go('deck'); break;
+    case 'testagain': startTest(S.test.deckId); break;
+    case 'testretry': startTest(S.test.deckId, S.test.qs.filter(q=>!q.ok).map(q=>q.id)); break;
+    case 'testdrill': { const ids = S.test.qs.filter(q=>!q.ok).map(q=>q.id); const dk = S.test.deckId; S.test = null; startDrill(dk, ids); break; }
     case 'drillshow': drillReveal(); break;
     case 'drillans': drillAnswer(a.dataset.ok==='1'); break;
     case 'drillnext': drillContinue(); break;
@@ -1739,6 +1924,14 @@ document.addEventListener('change', async (ev) => {
   if (t.id==='aidir'){ S.aiDir = t.value; $('#promptbox').textContent = aiPrompt(); }
   if (t.id==='imprev') S.impRev = t.checked;
   if (t.id==='imptype') S.impType = t.checked;
+  if (['tformat','tdir','trange','tcount'].includes(t.id)){
+    const p = testPrefs();
+    if (t.id==='tformat'){ p.format = t.value; $('#tdirwrap').hidden = t.value==='typing'; }
+    if (t.id==='tdir') p.dir = t.value;
+    if (t.id==='trange') p.range = t.value;
+    if (t.id==='tcount') p.count = t.value==='all' ? 'all' : Number(t.value);
+    saveTestPrefs(p);
+  }
   if (t.id==='dsize' || t.id==='dneed' || t.id==='dtarget'){
     const p = drillPrefs();
     if (t.id==='dtarget') p.target = t.value; else p[t.id==='dsize'?'size':'need'] = Number(t.value);
@@ -1781,6 +1974,19 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.target.id==='dname' || ev.target.id==='dnew' || ev.target.id==='dret'){ ev.preventDefault(); $('[data-act=savedeck]')?.click(); }
 });
 document.addEventListener('keydown', (ev) => {
+  if (S.view==='test' && S.test && !S.test.done){
+    const T = S.test;
+    if (ev.target.id==='ttype'){ if (ev.key==='Enter' && !ev.isComposing && ev.keyCode!==229){ ev.preventDefault(); testCheckTyped(); } return; }
+    if (ev.target.closest('input,select,textarea')) return;
+    if (ev.key==='Enter' || (ev.key===' ' && T.answered)){ ev.preventDefault(); if (T.answered) testNext(); else if (T.format==='self' && !T.revealed){ T.revealed = true; render(); } return; }
+    if (T.format==='choice' && !T.answered && ['1','2','3','4'].includes(ev.key)){ testPick(Number(ev.key)-1); return; }
+    if (T.format==='self' && !T.answered){
+      if (ev.key===' '){ ev.preventDefault(); T.revealed = true; render(); }
+      else if (T.revealed && ev.key==='1') testJudge(false);
+      else if (T.revealed && ev.key==='3') testJudge(true);
+    }
+    return;
+  }
   if (S.view==='drill' && S.drill?.round && !ev.target.closest('input,select,textarea')){
     if (ev.key===' ' || ev.key==='Enter'){ ev.preventDefault(); S.drill.shown ? drillAnswer(true) : drillReveal(); }
     else if (ev.key==='1' && S.drill.shown) drillAnswer(false);
