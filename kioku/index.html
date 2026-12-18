@@ -557,7 +557,7 @@ function createTypingCardsCount(deckId){
 // ====== 段階学習（5個ずつ覚えて、前の分とまとめて確認する） ======
 // 5個（A）→ 5個（B）→ A+Bの10個 → 5個（C）→ A+B+Cの15個 … 各ラウンドは全カードを決められた回数正解したら合格。
 // 新しい5個に合格した時点で、そのカードを普段の復習（FSRS）に登録する。まとめの確認は記録しない。
-const DRILL_DEFAULT = { size:5, need:3 };
+const DRILL_DEFAULT = { size:5, need:3, target:'all' };   // target: all=デッキ全部 / unlearned=まだ覚えていないものだけ
 function drillPrefs(){ try{ return { ...DRILL_DEFAULT, ...JSON.parse(localStorage.getItem('kioku:drillprefs')||'{}') }; }catch(e){ return { ...DRILL_DEFAULT }; } }
 function drillKey(deckId){ return key('drill:'+deckId); }
 function saveDrill(){ try{ if (S.drill) localStorage.setItem(drillKey(S.drill.deckId), JSON.stringify(S.drill)); }catch(e){} }
@@ -575,12 +575,18 @@ function gradF(deck){
   const r = Math.min(0.97, Math.max(0.7, Number(deck?.retention)||0.9));
   return gCache[r] ||= fsrs(generatorParameters({ request_retention:r, enable_fuzz:true, maximum_interval:36500, enable_short_term:false }));
 }
-// 対象：まだ身についていないカード（学習中・再学習中を先に、そのあと未学習）
+// 対象の順番：学習中・再学習中 → 復習中（期限が近い順。デッキ全部の時だけ）→ 未学習
+function drillPool(deckId, target){
+  return deckCards(deckId).filter(c => !isType(c) && (target==='all' || [0,1,3].includes(c.fsrs.state)));
+}
 function drillNewCards(deckId, exclude){
-  const cs = deckCards(deckId).filter(c => !isType(c) && !exclude.has(c.id) && [0,1,3].includes(c.fsrs.state));
-  const learning = cs.filter(c => c.fsrs.state!==0).sort((a,b)=>Date.parse(a.due)-Date.parse(b.due));
+  const target = S.drill?.target || drillPrefs().target;
+  const cs = drillPool(deckId, target).filter(c => !exclude.has(c.id));
+  const byDue = (a,b)=>Date.parse(a.due)-Date.parse(b.due);
+  const learning = cs.filter(c => c.fsrs.state===1 || c.fsrs.state===3).sort(byDue);
+  const review = cs.filter(c => c.fsrs.state===2).sort(byDue);
   const fresh = cs.filter(c => c.fsrs.state===0).sort((a,b)=>(a.created_at||'').localeCompare(b.created_at||''));
-  return [...learning, ...fresh];
+  return [...learning, ...review, ...fresh];
 }
 function nextGroup(){
   const D = S.drill;
@@ -599,9 +605,9 @@ function startDrill(deckId){
   if (saved){ S.drill = saved; S.drill.shown = false; }
   else {
     const pr = drillPrefs();
-    S.drill = { deckId, day: dayKey(Date.now()), size: pr.size, need: pr.need, groups: [], stage: null, round: null, between: null, learned: 0, shown: false };
+    S.drill = { deckId, day: dayKey(Date.now()), size: pr.size, need: pr.need, target: pr.target, groups: [], stage: null, round: null, between: null, learned: 0, shown: false };
     const g = nextGroup();
-    if (!g){ S.drill = null; toast('まだ覚えていないカード（未学習・学習中）がありません'); return; }
+    if (!g){ S.drill = null; toast(pr.target==='all' ? 'カードがありません' : 'まだ覚えていないカード（未学習・学習中）がありません'); return; }
     S.drill.groups.push(g); S.drill.stage = { type:'group', gi:0 };
     startRound(g);
   }
@@ -659,7 +665,8 @@ function finishRound(){
   const D = S.drill, R = D.round;
   let msg;
   if (D.stage.type==='group'){
-    // 新しい5個に合格 → 普段の復習に登録（間違えなければ「正解」、間違えたら「難しい」扱い）
+    // 合格 → 未学習・学習中のカードは普段の復習に登録（間違えなければ「正解」、間違えたら「難しい」扱い）
+    // 復習中のカードは練習扱いで、復習の予定は変えない（早すぎる復習で予定が狂うのを防ぐ）
     for (const id of R.ids) graduate(id, R.miss[id] ? Rating.Hard : Rating.Good);
     D.learned += R.ids.length;
     flush().then(updateSyncBadge);
@@ -672,7 +679,7 @@ function finishRound(){
   D.between = { msg, missTotal, n: R.ids.length };
   D.round = null;
   if (D.next==='group' && !nextGroupPeek()) {
-    D.between.msg = (D.stage.type==='mix' ? `まとめの${R.ids.length}個に合格！` : `${R.ids.length}個に合格！`) + ' このデッキのまだ覚えていない単語は全部合格しました。おつかれさま！';
+    D.between.msg = (D.stage.type==='mix' ? `まとめの${R.ids.length}個に合格！` : `${R.ids.length}個に合格！`) + (D.target==='all' ? ' このデッキの単語は全部合格しました。おつかれさま！' : ' このデッキのまだ覚えていない単語は全部合格しました。おつかれさま！');
     D.next = 'done';
   }
   saveDrill(); render();
@@ -1193,7 +1200,7 @@ const views = {
       <div style="display:flex;justify-content:center">${countsHtml(c)}</div>
       <button class="btn" data-act="study" ${todo===0?'disabled':''}>${todo===0 ? (all.length ? '今日の分は完了！' : 'まずカードを追加しましょう') : '学習する'}</button>
       ${weakN ? `<button class="btn sec warn" data-act="practice">⚠ 苦手カード ${weakN}枚を練習</button>` : ''}
-      ${(() => { const pool = all.filter(x => !isType(x) && [0,1,3].includes(x.fsrs.state)).length;
+      ${(() => { const pool = drillPool(d.id, drillPrefs().target).length;
         return all.length ? `<button class="btn sec" data-act="drill" ${pool?'':'disabled'}>📚 段階で覚える（${drillPrefs().size}個ずつ）${loadDrill(d.id) ? '・続きから' : pool ? `・対象${pool}個` : '・対象なし'}</button>` : ''; })()}
       ${all.length ? `<button class="btn sec" data-act="listen">🎧 聞き流す（表→裏を自動で読み上げ）</button>` : ''}
       ${all.length ? `<div class="linkrow" style="justify-content:center;margin-top:2px"><button class="linkbtn" data-act="stats" data-deck="${d.id}">📊 習得度と記録を見る</button></div>` : ''}
@@ -1243,6 +1250,8 @@ const views = {
         <div><label class="f" style="margin-top:0">1回に覚える数</label><select id="dsize">${[3,5,7,10].map(n=>`<option value="${n}" ${drillPrefs().size===n?'selected':''}>${n}個</option>`).join('')}</select></div>
         <div><label class="f" style="margin-top:0">合格に必要な正解</label><select id="dneed">${[1,2,3,4,5].map(n=>`<option value="${n}" ${drillPrefs().need===n?'selected':''}>${n}回</option>`).join('')}</select></div>
       </div>
+      <label class="f">対象のカード</label>
+      <select id="dtarget"><option value="all" ${drillPrefs().target==='all'?'selected':''}>デッキの全部（学習中→復習中→新規の順）</option><option value="unlearned" ${drillPrefs().target==='unlearned'?'selected':''}>まだ覚えていないものだけ（学習中・新規）</option></select>
     </div>
     ${isNew ? '' : `<div class="panel stack">
       <button class="btn sec" data-act="typing">⌨ スペル入力カードを作る（日本語→英語をタイプ）</button>
@@ -1448,7 +1457,7 @@ const views = {
       <div class="panel empty">
         <div style="font-size:40px">${done ? '🎉' : '✅'}</div>
         <p>${esc(b.msg)}</p>
-        <p class="muted">${b.missTotal ? `このラウンドで間違えた回数：${b.missTotal}回` : 'このラウンドはノーミス！'}<br>今日合格した単語：${D.learned}個（2〜3日後の復習に入りました）</p>
+        <p class="muted">${b.missTotal ? `このラウンドで間違えた回数：${b.missTotal}回` : 'このラウンドはノーミス！'}<br>今日合格した単語：${D.learned}個<br><span style="font-size:12px">（まだ覚えていなかった単語は2〜3日後の復習に入りました。復習中の単語の予定はそのままです）</span></p>
       </div>
       ${done ? `<button class="btn" data-act="enddrill">デッキに戻る</button>` :
         `<button class="btn" data-act="drillnext">${D.next==='mix' ? `まとめて確認（${D.groups.flat().length}個）へ` : `次の${D.size}個へ`}</button>
@@ -1730,8 +1739,9 @@ document.addEventListener('change', async (ev) => {
   if (t.id==='aidir'){ S.aiDir = t.value; $('#promptbox').textContent = aiPrompt(); }
   if (t.id==='imprev') S.impRev = t.checked;
   if (t.id==='imptype') S.impType = t.checked;
-  if (t.id==='dsize' || t.id==='dneed'){
-    const p = drillPrefs(); p[t.id==='dsize'?'size':'need'] = Number(t.value);
+  if (t.id==='dsize' || t.id==='dneed' || t.id==='dtarget'){
+    const p = drillPrefs();
+    if (t.id==='dtarget') p.target = t.value; else p[t.id==='dsize'?'size':'need'] = Number(t.value);
     try{ localStorage.setItem('kioku:drillprefs', JSON.stringify(p)); }catch(e){}
     toast('保存しました（次に始める時から有効）');
   }
