@@ -229,10 +229,19 @@ function loadLocal(){
 }
 
 // ====== FSRS ======
+// あなた用に最適化した設定値（FSRS-6の21個）。なければ標準の設定
+const MIN_LONG_TERM = 400;
+function myParams(){
+  const st = S.settings;
+  const w = st?.fsrs_params;
+  return st?.use_params && Array.isArray(w) && w.length===21 && w.every(x => Number.isFinite(x)) ? w : null;
+}
 const fCache = {};
 function getF(deck){
   const r = Math.min(0.97, Math.max(0.7, Number(deck?.retention)||0.9));
-  return fCache[r] ||= fsrs(generatorParameters({ request_retention:r, enable_fuzz:true, maximum_interval:36500 }));
+  const w = myParams();
+  const k = r + '|' + (w ? w.join(',') : 'default');
+  return fCache[k] ||= fsrs(generatorParameters({ request_retention:r, enable_fuzz:true, maximum_interval:36500, ...(w ? { w } : {}) }));
 }
 function toFsrs(row){
   const c = { ...row.fsrs };
@@ -333,6 +342,7 @@ async function sync(silent){
     if (navigator.onLine){
       changed += await pullTable('srs_decks');
       changed += await pullTable('srs_cards');
+      await loadSettings();
       saveLocal();
     }
     loadStats();
@@ -588,7 +598,9 @@ function loadDrill(deckId){
 const gCache = {};
 function gradF(deck){
   const r = Math.min(0.97, Math.max(0.7, Number(deck?.retention)||0.9));
-  return gCache[r] ||= fsrs(generatorParameters({ request_retention:r, enable_fuzz:true, maximum_interval:36500, enable_short_term:false }));
+  const w = myParams();
+  const k = r + '|' + (w ? w.join(',') : 'default');
+  return gCache[k] ||= fsrs(generatorParameters({ request_retention:r, enable_fuzz:true, maximum_interval:36500, enable_short_term:false, ...(w ? { w } : {}) }));
 }
 // 対象の順番：学習中・再学習中 → 復習中（期限が近い順。デッキ全部の時だけ）→ 未学習
 function drillPool(deckId, target){
@@ -1119,6 +1131,27 @@ async function loadStats(){
     if (S.view==='home') render();
   }catch(e){ console.warn(e); }
 }
+async function loadSettings(){
+  try{
+    const { data, error } = await sb.from('srs_settings').select('*');
+    if (error) throw error;
+    S.settings = data?.[0] || null;
+    try{ localStorage.setItem(key('settings'), JSON.stringify(S.settings)); }catch(e){}
+  }catch(e){ console.warn(e); }
+}
+// 最適化に使える「日をまたいだ復習」の回数（直近90日の記録から数える）
+function longTermCount(){
+  const by = {};
+  for (const l of (S.logs||[])) (by[l.card_id] ||= []).push(Date.parse(l.reviewed_at));
+  let n = 0;
+  for (const ts of Object.values(by)){ ts.sort((a,b)=>a-b); for (let i=1;i<ts.length;i++) if (dayKey(ts[i]) !== dayKey(ts[i-1])) n++; }
+  return n;
+}
+async function setUseParams(on){
+  S.settings = { ...(S.settings||{}), use_params: on };
+  try{ localStorage.setItem(key('settings'), JSON.stringify(S.settings)); }catch(e){}
+  try{ await sb.from('srs_settings').upsert({ user_id: S.user.id, use_params: on }); }catch(e){ console.warn(e); }
+}
 async function loadLogs(){
   if (S.logsLoading || !S.user) return;
   S.logsLoading = true;
@@ -1136,7 +1169,7 @@ async function loadLogs(){
     for (const o of S.queue) if (o.table==='srs_review_logs' && o.row && !have.has(o.row.id)) out.push(o.row);
     S.logs = out; S.logsLoaded = true;
   }catch(e){ console.warn(e); S.logs = S.logs || []; S.logsLoaded = true; }
-  finally{ S.logsLoading = false; if (S.view==='stats') render(); }
+  finally{ S.logsLoading = false; if (S.view==='stats' || S.view==='settings') render(); }
 }
 function bumpStat(t, d){
   const k = dayKey(t); S.logDays = S.logDays || {};
@@ -1684,6 +1717,23 @@ const views = {
       </select>
       <button class="btn sec" data-act="sync">今すぐ同期</button>
       <button class="btn sec" data-act="fullsync">全データを取り直す</button>
+    </div>
+    <div class="panel">
+      <h3 class="sh">⚙️ 復習間隔の最適化（FSRS）</h3>
+      ${(() => {
+        if (!S.logsLoaded){ loadLogs(); return '<p class="muted">記録を読み込み中…</p>'; }
+        const st = S.settings, has = Array.isArray(st?.fsrs_params) && st.fsrs_params.length===21;
+        const n = longTermCount(), pct = Math.min(100, n/MIN_LONG_TERM*100);
+        const meta = st?.params_meta || {};
+        const when = meta.at ? new Date(meta.at) : null;
+        return `${has ? `<p style="margin:0 0 8px">${st.use_params ? '✅ <b>あなた用に最適化した設定</b>で復習の間隔を決めています。' : '標準の設定を使っています（最適化した設定はオフ）。'}</p>
+            <p class="muted" style="margin:0 0 8px">最適化：${when ? `${when.getMonth()+1}/${when.getDate()}` : ''}　使った記録：日をまたいだ復習${meta.longTerm ?? '?'}回</p>
+            <label class="check"><input type="checkbox" id="useparams" ${st.use_params?'checked':''}> 最適化した設定を使う</label>`
+          : `<p style="margin:0 0 8px">今は<b>標準の設定</b>で復習の間隔を決めています。</p>`}
+          <div class="pbar"><span style="width:${pct}%"></span></div>
+          <p class="muted" style="margin:6px 0 0">最適化に使える「日をまたいだ復習」：<b>${n}</b> / ${MIN_LONG_TERM}回（直近90日）<br>
+          ${n >= MIN_LONG_TERM ? '🎉 最適化できる量がたまりました。Claudeに「Kiokuを最適化して」と頼んでください。' : `あと約${MIN_LONG_TERM-n}回。毎日の復習を続けると増えていきます（テスト・聞き流しは数えません）。`}</p>`;
+      })()}
       <button class="btn danger" data-act="signout">ログアウト</button>
     </div>
     <div class="panel muted">
@@ -1761,7 +1811,7 @@ document.addEventListener('click', async (ev) => {
   const act = a.dataset.act;
   try{
   switch(act){
-    case 'go': if (a.dataset.deck) S.importDeck = a.dataset.deck; go(a.dataset.v); break;
+    case 'go': if (a.dataset.deck) S.importDeck = a.dataset.deck; if (a.dataset.v==='settings') S.logsLoaded = false; go(a.dataset.v); break;
     case 'home': go('home'); break;
     case 'sync': sync(false); break;
     case 'fullsync': S.lastSync = { srs_decks:null, srs_cards:null }; S.decks={}; S.cards={}; await sync(false); go('home'); break;
@@ -1924,6 +1974,7 @@ document.addEventListener('change', async (ev) => {
   if (t.id==='aidir'){ S.aiDir = t.value; $('#promptbox').textContent = aiPrompt(); }
   if (t.id==='imprev') S.impRev = t.checked;
   if (t.id==='imptype') S.impType = t.checked;
+  if (t.id==='useparams'){ setUseParams(t.checked).then(()=>{ toast(t.checked ? '最適化した設定を使います' : '標準の設定に戻しました'); render(); }); }
   if (['tformat','tdir','trange','tcount'].includes(t.id)){
     const p = testPrefs();
     if (t.id==='tformat'){ p.format = t.value; $('#tdirwrap').hidden = t.value==='typing'; }
@@ -2017,7 +2068,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ====== 起動 ======
-function resetData(){ S.decks={}; S.cards={}; S.queue=[]; S.lastSync={ srs_decks:null, srs_cards:null }; S.undo=null; S.cur=null; }
+function resetData(){ S.settings=null; S.decks={}; S.cards={}; S.queue=[]; S.lastSync={ srs_decks:null, srs_cards:null }; S.undo=null; S.cur=null; }
 function start(user){
   if (S.user?.id === user.id) return;
   resetData();
@@ -2025,6 +2076,7 @@ function start(user){
   try{ localStorage.setItem('kioku:lastUser', JSON.stringify(S.user)); }catch(e){}
   loadLocal();
   try{ S.logDays = JSON.parse(localStorage.getItem(key('stats'))||'{}'); }catch(e){ S.logDays = {}; }
+  try{ S.settings = JSON.parse(localStorage.getItem(key('settings'))||'null'); }catch(e){ S.settings = null; }
   S.view = 'home'; render();
   sync(true);
 }
