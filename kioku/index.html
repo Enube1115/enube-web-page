@@ -27,7 +27,7 @@
 html,body{margin:0;background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
   -webkit-text-size-adjust:100%; -webkit-tap-highlight-color:transparent}
-#app{max-width:680px;margin:0 auto;min-height:100vh;
+#app{max-width:680px;margin:0 auto;min-height:100vh;min-height:100dvh;
   padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px)}
 header.bar{display:flex;align-items:center;gap:8px;margin-bottom:16px;min-height:44px}
 header.bar h1{font-size:20px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -58,8 +58,8 @@ textarea{min-height:90px;resize:vertical;line-height:1.5}
 .msg.err{background:#fde8e8;color:#b91c1c}
 .empty{text-align:center;color:var(--sub);padding:28px 8px;line-height:1.7}
 /* study */
-.study{display:flex;flex-direction:column;min-height:calc(100vh - 140px)}
-.cardface{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+.study{display:flex;flex-direction:column}
+.cardface{min-height:min(40vh,360px);display:flex;flex-direction:column;justify-content:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
   padding:24px 20px;font-size:22px;line-height:1.6;text-align:center;overflow-wrap:anywhere}
 .cardface hr{border:none;border-top:1px solid var(--line);margin:20px 0}
 .cardface img{max-width:100%;max-height:40vh;border-radius:10px;margin:8px 0}
@@ -87,10 +87,62 @@ pre.prompt{white-space:pre-wrap;font-size:13px;background:var(--bg);border:1px s
 .hint{position:sticky;bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px;line-height:1.6;box-shadow:0 4px 16px rgba(0,0,0,.08)}
 .kbd{font-size:12px;color:var(--sub);text-align:center;margin-top:8px}
 @media (hover:none){.kbd{display:none}}
-.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%);
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 60px);transform:translateX(-50%);
   background:#222;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:.92}
 .warn{color:var(--learn)!important}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.mode{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 6px;border-radius:12px;border:none;background:var(--accent-soft);color:var(--accent);cursor:pointer;font-family:inherit;font-size:16px}
+.mode .mi{font-size:22px;line-height:1.2}
+.mode small{font-size:12px;color:var(--sub);font-weight:400}
+.mode:disabled{opacity:.45}
+.mode.warnmode{color:var(--learn)}
+@media (max-width:600px){.modes{grid-template-columns:1fr 1fr}.mode{font-size:16px}.mode small{font-size:13px}}
+/* 答えのボタンは画面の下に固定（長いカードでも隠れない） */
+.actionbar{position:sticky;bottom:0;z-index:5;margin:12px -16px 0;padding:10px 16px calc(12px + env(safe-area-inset-bottom));
+  background:var(--bg);box-shadow:0 -10px 14px -12px rgba(0,0,0,.25)}
+.actionbar .answers{margin-top:0}
+.btn.big{padding:16px;font-size:18px}
+.tools{display:flex;justify-content:space-between;align-items:center;margin:-4px 0 8px;min-height:30px}
+.toolbtn{background:none;border:none;color:var(--accent);font-size:15px;padding:6px 4px 6px 12px;cursor:pointer;font-family:inherit}
+.typebox.inline{margin:14px 0 4px}
+.cardface .audio-btn{align-self:center}
+.answers button{padding:14px 4px;font-size:17px}
+.answers small{font-size:13px}
+/* スマホ向け：文字を大きく・余白を整理 */
+@media (max-width:600px){
+  html,body{font-size:17px}
+  #app{padding-left:14px;padding-right:14px}
+  .actionbar{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}
+  header.bar h1{font-size:19px}
+  .muted{font-size:14px}
+  label.f{font-size:14px}
+  button.btn{font-size:17px;padding:14px 16px}
+  .cardface{font-size:26px;padding:22px 16px}
+  .cardface .txt{line-height:1.45}
+  .ipa{font-size:17px}
+  .audio-btn{font-size:16px;padding:9px 16px}
+  .studyinfo{font-size:18px;margin-bottom:6px}
+  .counts{font-size:17px}
+  .cardrow{font-size:16px;padding:14px 4px}
+  .cardrow .q .a{font-size:15px}
+  .cardrow .d{font-size:13px}
+  .deck .name{font-size:17px}
+  .deck .sub{font-size:13px}
+  .linkbtn{font-size:15px}
+  .fchip{font-size:14px;padding:7px 12px}
+  .dchip{font-size:13px;padding:4px 8px}
+  .drillhead{font-size:16px}
+  .choice{font-size:19px;padding:16px 14px}
+  .choice .num{width:28px;height:28px;font-size:14px}
+  .typeres{font-size:17px}
+  .sync{font-size:0;gap:0;padding:8px}
+  .sync .dot{width:10px;height:10px}
+  .kpi .kl{font-size:13px} .kpi .ks{font-size:12px}
+  .mlegend{font-size:13px}
+  .histrow{font-size:15px}
+  .statline{font-size:15px}
+}
 .choices{display:grid;gap:8px;margin-top:12px}
 .choice{display:flex;align-items:center;gap:10px;text-align:left;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:17px;cursor:pointer;font-family:inherit}
 .choice .num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--bg);color:var(--sub);font-size:13px;display:flex;align-items:center;justify-content:center}
@@ -202,7 +254,7 @@ const S = {
 const $ = (s) => document.querySelector(s);
 const uuid = () => crypto.randomUUID();
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'),1800); }
+function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'),1400); }
 function dayStart(){ const d=new Date(); if(d.getHours()<DAY_START_HOUR) d.setDate(d.getDate()-1); d.setHours(DAY_START_HOUR,0,0,0); return d; }
 function dayEnd(){ return new Date(dayStart().getTime()+86400000); }
 function fmtIvl(ms){
@@ -1327,11 +1379,13 @@ const views = {
     <div class="panel stack">
       <div style="display:flex;justify-content:center">${countsHtml(c)}</div>
       <button class="btn" data-act="study" ${todo===0?'disabled':''}>${todo===0 ? (all.length ? '今日の分は完了！' : 'まずカードを追加しましょう') : '学習する'}</button>
-      ${weakN ? `<button class="btn sec warn" data-act="practice">⚠ 苦手カード ${weakN}枚を練習</button>` : ''}
-      ${(() => { const pool = drillPool(d.id, drillPrefs().target).length;
-        return all.length ? `<button class="btn sec" data-act="drill" ${pool?'':'disabled'}>📚 段階で覚える（${drillPrefs().size}個ずつ）${loadDrill(d.id) ? '・続きから' : pool ? `・対象${pool}個` : '・対象なし'}</button>` : ''; })()}
-      ${all.length ? `<button class="btn sec" data-act="testsetup">📝 テスト（4択・書き取り・自己採点）</button>` : ''}
-      ${all.length ? `<button class="btn sec" data-act="listen">🎧 聞き流す（表→裏を自動で読み上げ）</button>` : ''}
+      ${all.length ? (() => { const pool = drillPool(d.id, drillPrefs().target).length;
+        return `<div class="modes">
+          <button class="mode" data-act="drill" ${pool?'':'disabled'}><span class="mi">📚</span><b>段階で覚える</b><small>${loadDrill(d.id) ? '続きから' : pool ? `${drillPrefs().size}個ずつ・${pool}個` : '対象なし'}</small></button>
+          <button class="mode" data-act="testsetup"><span class="mi">📝</span><b>テスト</b><small>4択・書き取り</small></button>
+          <button class="mode" data-act="listen"><span class="mi">🎧</span><b>聞き流す</b><small>表→裏を読み上げ</small></button>
+          ${weakN ? `<button class="mode warnmode" data-act="practice"><span class="mi">⚠</span><b>苦手を練習</b><small>${weakN}枚</small></button>` : ''}
+        </div>`; })() : ''}
       ${all.length ? `<div class="linkrow" style="justify-content:center;margin-top:2px"><button class="linkbtn" data-act="stats" data-deck="${d.id}">📊 習得度と記録を見る</button></div>` : ''}
     </div>
     <div class="panel">
@@ -1428,17 +1482,18 @@ const views = {
           ${typing && !S.typeOk ? `<p class="muted" style="text-align:center;margin:6px 0 0">打ち間違いだけなら「難しい」でOK</p>` : ''}`;
       }
     } else if (typing){
-      buttons = `<div class="typebox"><input type="text" id="typein" placeholder="英語でつづりを入力" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      buttons = `<div class="typebox inline"><input type="text" id="typein" placeholder="英語でつづりを入力" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
         <button class="btn" data-act="check">答え合わせ</button></div>
         <button class="linkbtn" style="display:block;margin:8px auto 0" data-act="check">わからない（答えを見る）</button>`;
-    } else buttons = `<button class="btn" style="margin-top:14px" data-act="show">答えを見る</button>`;
+    } else buttons = `<button class="btn big" data-act="show">答えを見る</button>`;
     return `${header(practice ? '苦手カードの練習' : d.name,'backdeck')}
     ${top}
-    <div class="study">${typing ? `<div class="kindtag">⌨ スペル入力</div>` : ''}${cardFace(S.cur, S.shown)}${buttons}
-      <div class="row" style="margin-top:10px">
-        ${S.undo?`<button class="btn sec" data-act="undo">↶ 取り消し</button>`:''}
-        <button class="btn sec" data-act="edit" data-id="${S.cur.id}" data-from="study">編集</button>
-      </div>
+    <div class="tools">
+      ${typing ? `<span class="kindtag">⌨ スペル入力</span>` : '<span></span>'}
+      <span>${S.undo?`<button class="toolbtn" data-act="undo">↶ 取り消し</button>`:''}<button class="toolbtn" data-act="edit" data-id="${S.cur.id}" data-from="study">✎ 編集</button></span>
+    </div>
+    <div class="study">${cardFace(S.cur, S.shown)}
+      ${typing && !S.shown ? buttons : `<div class="actionbar">${buttons}</div>`}
       <div class="kbd">${typing&&!S.shown ? 'Enter：答え合わせ' : 'Space/Enter：答え／おすすめの評価　1〜4：評価　Z：取り消し'}</div>
     </div>`;
   },
@@ -1639,8 +1694,8 @@ const views = {
         : `<div class="typebox"><input type="text" id="ttype" placeholder="英語でつづりを入力" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"><button class="btn" data-act="tcheck">採点</button></div>`;
     } else {
       body = T.answered ? `<div class="typeres ${q.ok?'ok':'ng'}">${q.ok?'⭕ 正解にしました':'❌ 不正解にしました'}</div>`
-        : T.revealed ? `<div class="cardans">${esc(q.a)}</div><div class="answers two"><button class="a1" data-act="tself" data-ok="0">× わからなかった</button><button class="a3" data-act="tself" data-ok="1">○ 正解</button></div>`
-        : `<button class="btn" style="margin-top:14px" data-act="treveal">答えを見る</button>`;
+        : T.revealed ? `<div class="cardans">${esc(q.a)}</div><div class="actionbar"><div class="answers two"><button class="a1" data-act="tself" data-ok="0">× わからなかった</button><button class="a3" data-act="tself" data-ok="1">○ 正解</button></div></div>`
+        : `<div class="actionbar"><button class="btn big" data-act="treveal">答えを見る</button></div>`;
     }
     return `${header('📝 テスト','backtest')}
     <div class="drillhead"><b>第${T.i+1}問 / ${n}</b><span class="muted">正解 ${okN}</span></div>
@@ -1649,7 +1704,7 @@ const views = {
       ${langOf(q.q) ? `<button class="audio-btn" data-act="tspeak">🔈</button>` : ''}
       ${T.answered && T.format!=='self' ? `<hr><div class="txt" style="color:var(--accent)">${esc(q.a)}</div>` : ''}</div>
     ${body}
-    ${T.answered ? `<button class="btn" style="margin-top:12px" data-act="tnext">${T.i+1>=n ? '結果を見る' : '次の問題'}</button>` : ''}
+    ${T.answered ? `<div class="actionbar"><button class="btn big" data-act="tnext">${T.i+1>=n ? '結果を見る' : '次の問題 →'}</button></div>` : ''}
     <div class="kbd">${T.format==='choice' ? '1〜4：選ぶ　' : T.format==='typing' ? 'Enter：採点　' : 'Space：答えを見る　1：×　3：○　'}Enter：次へ</div>`;
   },
 
@@ -1682,9 +1737,9 @@ const views = {
     <div class="pbar"><span style="width:${got/total*100}%"></span></div>
     <div class="dchips">${dots}</div>
     <div class="study">${cardFace(c, D.shown)}
-      ${D.shown
+      <div class="actionbar">${D.shown
         ? `<div class="answers two"><button class="a1" data-act="drillans" data-ok="0">わからなかった<small>すぐもう一度</small></button><button class="a3" data-act="drillans" data-ok="1">わかった<small>あと${Math.max(0, D.need-(R.cnt[c.id]||0)-1)}回</small></button></div>`
-        : `<button class="btn" style="margin-top:14px" data-act="drillshow">答えを見る</button>`}
+        : `<button class="btn big" data-act="drillshow">答えを見る</button>`}</div>
       <div class="kbd">Space：答えを見る／わかった　1：わからなかった</div>
     </div>`;
   },
