@@ -682,7 +682,14 @@ function startRound(ids){
 }
 function startDrill(deckId, onlyIds){
   const saved = onlyIds ? null : loadDrill(deckId);
-  if (saved){ S.drill = saved; S.drill.shown = false; }
+  if (saved){
+    S.drill = saved; S.drill.shown = false;
+    // まとめ確認の途中でやめた場合は、まとめ確認を最初からやり直す（全部を通しで合格してこそ意味があるため）
+    if (S.drill.round && S.drill.stage?.type==='mix'){
+      startRound(S.drill.groups.flat().filter(id => S.cards[id]));
+      setTimeout(() => toast(`まとめ確認（${S.drill.round.ids.length}個）を最初からやり直します`), 300);
+    }
+  }
   else {
     const pr = drillPrefs();
     S.drill = { deckId, day: dayKey(Date.now()), size: pr.size, need: pr.need, target: pr.target, only: onlyIds || null, groups: [], stage: null, round: null, between: null, learned: 0, shown: false };
@@ -1381,7 +1388,7 @@ const views = {
       <button class="btn" data-act="study" ${todo===0?'disabled':''}>${todo===0 ? (all.length ? '今日の分は完了！' : 'まずカードを追加しましょう') : '学習する'}</button>
       ${all.length ? (() => { const pool = drillPool(d.id, drillPrefs().target).length;
         return `<div class="modes">
-          <button class="mode" data-act="drill" ${pool?'':'disabled'}><span class="mi">📚</span><b>段階で覚える</b><small>${loadDrill(d.id) ? '続きから' : pool ? `${drillPrefs().size}個ずつ・${pool}個` : '対象なし'}</small></button>
+          <button class="mode" data-act="drill" ${pool?'':'disabled'}><span class="mi">📚</span><b>段階で覚える</b><small>${(() => { const sv = loadDrill(d.id); if (sv) return sv.round && sv.stage?.type==='mix' ? `まとめ${sv.round.ids.length}個からやり直し` : '続きから'; return pool ? `${drillPrefs().size}個ずつ・${pool}個` : '対象なし'; })()}</small></button>
           <button class="mode" data-act="testsetup"><span class="mi">📝</span><b>テスト</b><small>4択・書き取り</small></button>
           <button class="mode" data-act="listen"><span class="mi">🎧</span><b>聞き流す</b><small>表→裏を読み上げ</small></button>
           ${weakN ? `<button class="mode warnmode" data-act="practice"><span class="mi">⚠</span><b>苦手を練習</b><small>${weakN}枚</small></button>` : ''}
