@@ -637,15 +637,27 @@ function createTypingCardsCount(deckId){
 const DRILL_DEFAULT = { size:5, need:3, target:'all' };   // target: all=デッキ全部 / unlearned=まだ覚えていないものだけ
 function drillPrefs(){ try{ return { ...DRILL_DEFAULT, ...JSON.parse(localStorage.getItem('kioku:drillprefs')||'{}') }; }catch(e){ return { ...DRILL_DEFAULT }; } }
 function drillKey(deckId){ return key('drill:'+deckId); }
-function saveDrill(){ try{ if (S.drill) localStorage.setItem(drillKey(S.drill.deckId), JSON.stringify(S.drill)); }catch(e){} }
-function clearDrill(deckId){ try{ localStorage.removeItem(drillKey(deckId)); }catch(e){} }
+// 進み具合は端末とSupabase（デッキの drill 欄）の両方に保存し、日をまたいでも・別の端末でも続きから再開できる
+// ※テストで間違えた単語だけの段階学習（only）は一時的なものなので保存しない
+function saveDrill(){
+  if (!S.drill || S.drill.only) return;
+  S.drill.savedAt = Date.now();
+  const d = { ...S.drill, shown:false };
+  try{ localStorage.setItem(drillKey(d.deckId), JSON.stringify(d)); }catch(e){}
+  const deck = S.decks[d.deckId];
+  if (deck){ deck.drill = d; upsertLocal('srs_decks', deck); flush().then(updateSyncBadge); }
+}
+function clearDrill(deckId){
+  try{ localStorage.removeItem(drillKey(deckId)); }catch(e){}
+  const deck = S.decks[deckId];
+  if (deck && deck.drill){ deck.drill = null; upsertLocal('srs_decks', deck); flush().then(updateSyncBadge); }
+}
 function loadDrill(deckId){
-  try{
-    const d = JSON.parse(localStorage.getItem(drillKey(deckId))||'null');
-    if (!d) return null;
-    if (d.day !== dayKey(Date.now())) { clearDrill(deckId); return null; }   // 日をまたいだら新しく始める
-    return d;
-  }catch(e){ return null; }
+  let local = null;
+  try{ local = JSON.parse(localStorage.getItem(drillKey(deckId))||'null'); }catch(e){}
+  const remote = S.decks[deckId]?.drill || null;
+  const d = (local && remote) ? ((local.savedAt||0) >= (remote.savedAt||0) ? local : remote) : (local || remote);
+  return d ? structuredClone(d) : null;
 }
 const gCache = {};
 function gradF(deck){
@@ -783,7 +795,7 @@ function drillContinue(){
   saveDrill(); render(); window.scrollTo(0,0); drillShowFront();
 }
 function endDrill(){
-  if (S.drill?.next==='done' || (S.drill && !S.drill.round && !S.drill.between)) clearDrill(S.drill.deckId);
+  if (S.drill && !S.drill.only && (S.drill.next==='done' || (!S.drill.round && !S.drill.between))) clearDrill(S.drill.deckId);
   S.drill = null; go('deck');
 }
 // ====== テスト（実力チェック。復習の予定・記録は変えない） ======
@@ -1725,7 +1737,7 @@ const views = {
       <div class="panel empty">
         <div style="font-size:40px">${done ? '🎉' : '✅'}</div>
         <p>${esc(b.msg)}</p>
-        <p class="muted">${b.missTotal ? `このラウンドで間違えた回数：${b.missTotal}回` : 'このラウンドはノーミス！'}<br>今日合格した単語：${D.learned}個<br><span style="font-size:12px">（まだ覚えていなかった単語は2〜3日後の復習に入りました。復習中の単語の予定はそのままです）</span></p>
+        <p class="muted">${b.missTotal ? `このラウンドで間違えた回数：${b.missTotal}回` : 'このラウンドはノーミス！'}<br>この段階学習で合格した単語：${D.learned}個<br><span style="font-size:12px">（まだ覚えていなかった単語は2〜3日後の復習に入りました。復習中の単語の予定はそのままです）</span></p>
       </div>
       ${done ? `<button class="btn" data-act="enddrill">デッキに戻る</button>` :
         `<button class="btn" data-act="drillnext">${D.next==='mix' ? `まとめて確認（${D.groups.flat().length}個）へ` : `次の${D.size}個へ`}</button>
