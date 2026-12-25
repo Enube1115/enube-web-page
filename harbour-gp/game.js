@@ -3326,21 +3326,28 @@ const ODDS_TAU = 0.4, ODDS_GRID = 0.13;
 let QNOTE = "";
 
 // ======================= レース進行 =======================
+// 自分で走るとき、フリー走行なら PRACTICE=true、レース走行なら false。
+// false のときは本番の進行（グリッド・シグナル・周回数・ピット・ペナルティ・結果）が全部動く。
+let DRIVE_RACE = false;
 let CRASH_V = 23.6, PRACTICE = false;   // クラッシュになる壁への突っ込み速度(m/s)。やさしい=なし / ふつう=85km/h / つよい=58km/h
 let state = "title", paused = false, raceT = 0, cdT = 0, lightsOn = 0, goDelay = 0, LAPS = 3, resultShown = false;
 function setupRace(gridIn = null) {
   const watch = MODE === "watch";
-  PRACTICE = !watch;     // 自分で走るのはフリー走行（ひとりで好きなだけ周回）
-  LAPS = watch ? WATCH_LAPS : 999;
+  PRACTICE = !watch && !DRIVE_RACE;     // フリー走行だけが「ひとりで好きなだけ周回」
+  LAPS = watch ? WATCH_LAPS : DRIVE_RACE ? Math.max(1, Math.min(50, +$("laps").value || 3)) : 999;
   REC.dt = LAPS >= 50 ? 0.2 : 0.1;     // 長いレースはリプレイの記録を間引く（メモリ節約）
-  const diff = watch ? 1 : parseFloat($("diff").value);
+  // **CPUの強さと壁のクラッシュは別の設定**。以前は「壁のクラッシュ」の値が
+  // そのまま CPU の速さを兼ねていて、片方を変えるともう片方も変わっていた。
+  const diff = watch ? 1 : parseFloat($("cpu").value) || 0.96;
   CRASH_V = watch ? 85 / 3.6 : [Infinity, 85 / 3.6, 58 / 3.6][$("diff").selectedIndex] ?? 85 / 3.6;
   player.isPlayer = !watch;
   // スタート順: ドライブは主役が11番手（他は予選タイム順）、観戦は予選結果
   let grid = gridIn;
   if (!grid) {
     rollWeather($("wx").value); rollTOD($("tod").value);
-    grid = [player, ...cars.filter((c) => c !== player)];
+    const others = cars.filter((c) => c !== player);
+    // レース走行は11番手から。ポールスタートだと追い抜きが起きず勝負にならない
+    grid = DRIVE_RACE ? [...others.slice(0, 10), player, ...others.slice(10)] : [player, ...others];
   }
   GRID = grid;
   resetIncidents();
@@ -4375,7 +4382,7 @@ function applyTODLook(v) {
 }
 
 // ======================= 設定の保存・運転アシスト =======================
-const SET_IDS = ["track", "laps", "diff", "wx", "tod", "tyreSel", "assistSel", "ghostSel", "voiceSel", "quality", "wlaps", "betOutlap"];
+const SET_IDS = ["track", "laps", "diff", "cpu", "wx", "tod", "tyreSel", "assistSel", "ghostSel", "voiceSel", "quality", "wlaps", "betOutlap"];
 function saveSettings() {
   const o = { sound: audio.isOn() };
   for (const id of SET_IDS) o[id] = $(id).value;
@@ -4562,7 +4569,7 @@ loader.load("./assets/cars.glb", (gltf) => {
   syncCars(0);
   updateCamera(0, true);
   $("startBtn").disabled = false; $("startBtn").textContent = "フリー走行（自分で走る）";
-  $("watchBtn").disabled = false; $("seasonBtn").disabled = false;
+  $("watchBtn").disabled = false; $("seasonBtn").disabled = false; $("raceBtn").disabled = false;
   makeGhost(); updateSeasonUI();
   $("loadbar").firstElementChild.style.width = "100%";
   if (Q.get("skip") === "1") startGame();
@@ -4584,7 +4591,8 @@ function startGame() {
   $("title").classList.add("hidden");
   setupRace();
 }
-$("startBtn").onclick = () => { seasonRace = false; startGame(); };
+$("startBtn").onclick = () => { seasonRace = false; DRIVE_RACE = false; startGame(); };
+$("raceBtn").onclick = () => { seasonRace = false; DRIVE_RACE = true; startGame(); };
 $("watchBtn").onclick = () => { seasonRace = false; openBet(); };
 
 function syncCars(dt) {

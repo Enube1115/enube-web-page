@@ -289,16 +289,18 @@
 <div id="title" class="screen">
   <div class="card">
     <h1>HARBOUR <span>GP</span></h1>
-    <p>港町の市街地サーキットを舞台にした、11チーム22台のF1風レース。<br><b>観戦</b>：全車が自動で走るレースをテレビ中継のように見る（メイン）。<br><b>観戦シーズン</b>：5レースを続けて見て、ドライバーとチームのポイントでチャンピオンが決まる。<br><b>フリー走行</b>：黒い #27 でひとりで好きなだけ走ってタイムを縮める。</p>
+    <p>港町の市街地サーキットを舞台にした、11チーム22台のF1風レース。<br><b>観戦</b>：全車が自動で走るレースをテレビ中継のように見る（メイン）。<br><b>観戦シーズン</b>：5レースを続けて見て、ドライバーとチームのポイントでチャンピオンが決まる。<br><b>フリー走行</b>：黒い #27 でひとりで好きなだけ走ってタイムを縮める（記録を狙う練習用）。<br><b>レース走行</b>：21台のCPUと本番形式で戦う。グリッド・シグナル・ピット・ペナルティあり。</p>
     <div class="btnrow"><button class="btn" id="watchBtn" disabled style="background:#ffcc00;color:#000;font-size:17px;padding:14px 10px">観戦（メイン）</button></div>
     <div class="btnrow"><button class="btn" id="seasonBtn" disabled style="background:#7a3cff">観戦シーズン（全5戦）</button><button class="btn" id="startBtn" disabled style="background:#2b2f36;border:1px solid rgba(255,255,255,.3)">読み込み中…</button></div>
+    <div class="btnrow"><button class="btn" id="raceBtn" disabled style="background:#e8453c">レース走行（CPUと戦う）</button></div>
     <div class="btnrow small"><button class="chip" id="helpBtn">遊び方（旗・ピット・タイヤ）</button><button class="chip hidden" id="seasonQuit">シーズンをやめる</button><a class="btn ghost siteBtn hidden" style="text-decoration:none;margin-left:0;padding:6px 14px;font-size:13px">サイトのトップへ</a></div>
     <div id="loadbar"><div></div></div>
     <div id="stats"></div>
-    <div class="optHead">コース・天気の設定（観戦・フリー走行の両方に効きます）</div>
+    <div class="optHead">コース・天気の設定（すべてのモードに効きます）</div>
     <div class="opts">
       <label class="opt wide"><span>コース</span><select id="track"><option value="1">ハーバー市街地（高速・トンネル）</option><option value="2">マリーナ・ヘアピン（テクニカル）</option><option value="3">シーサイド・ブリッジ（海の上の橋・立体交差）</option></select></label>
-      <label class="opt hidden"><span>周回数</span><select id="laps"><option value="3" selected>3</option></select></label>
+      <label class="opt"><span>CPUの強さ</span><select id="cpu"><option value="0.90">簡単</option><option value="0.96" selected>普通</option><option value="1.01">難しい</option><option value="1.05">プロ</option></select></label>
+      <label class="opt"><span>レースの周回数</span><select id="laps"><option value="3" selected>3</option><option value="5">5</option><option value="10">10</option><option value="15">15</option></select></label>
       <label class="opt"><span>壁のクラッシュ</span><select id="diff"><option value="0.93">なし</option><option value="0.985" selected>ふつう</option><option value="1.015">きびしい</option></select></label>
       <label class="opt"><span>天気</span><select id="wx"><option value="random" selected>ランダム</option><option value="sun">晴れ</option><option value="cloud">くもり</option><option value="rain">雨</option><option value="shower">途中から雨</option><option value="storm">豪雨</option></select></label>
       <label class="opt"><span>時間帯</span><select id="tod"><option value="random">ランダム</option><option value="morning">朝</option><option value="day" selected>昼</option><option value="evening">夕方</option><option value="night">夜</option></select></label>
@@ -427,8 +429,8 @@
      片方だけ新しくなると、新しい HTML から消した要素を古い JS が触りにいって
      読み込みが途中で止まり、ゲームが完全に動かなくなる（実際に起きた）。
      中身を変えたら v の数字を1つ増やすこと。 -->
-<script type="module" src="./game.js?v=6"></script>
+<script type="module" src="./game.js?v=7"></script>
 <!-- オンライン対戦の操作パネル（`?mp=0` で出さない。単機プレイには影響しない） -->
-<script type="module" src="./mp-ui.js?v=6"></script>
+<script type="module" src="./mp-ui.js?v=7"></script>
 </body>
 </html>
